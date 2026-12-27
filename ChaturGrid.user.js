@@ -1,0 +1,5985 @@
+// ==UserScript==
+// @name         ChaturGrid
+// @namespace    https://github.com/Pheromir/ChaturGrid
+// @version      1.0.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, drag-to-swap/replace, quick-filter, auto-replace, live stream stats, account-ID video & audio filters, and private-show auto-reconnect.
+// @author       Pheromir
+// @license      MIT
+// @homepageURL  https://github.com/Pheromir/ChaturGrid
+// @supportURL   https://github.com/Pheromir/ChaturGrid/issues
+// @downloadURL  https://raw.githubusercontent.com/Pheromir/ChaturGrid/main/ChaturGrid.user.js
+// @updateURL    https://raw.githubusercontent.com/Pheromir/ChaturGrid/main/ChaturGrid.user.js
+// @match        https://*.chaturbate.com/*
+// @run-at       document-start
+// @inject-into  content
+// @require      https://cdn.jsdelivr.net/npm/hls.js@1.6.19/dist/hls.min.js
+// @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
+// @noframes
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    // =========================================================================
+    // Internationalization (i18n) — add additional locale tables under I18N
+    // =========================================================================
+    const DEFAULT_LOCALE = 'en';
+    const I18N = {
+        en: {
+            // Card size & list page
+            'list.cardWidthTitle': 'Room card width (double-click to reset)',
+            'list.cardWidthAria': 'Room card width',
+            'list.openMvTitle': 'Open Multi-View split-screen in this tab',
+            'list.mvLabel': 'Multi-View',
+            'list.mvLabelCount': 'Multi-View ({count})',
+
+            // Video & Audio Filter Panel
+            'filter.btnTitle': 'Video & Audio adjustments (Brightness / Contrast / Saturation / Mono / Compressor)',
+            'filter.title': 'Video & Audio: {label}',
+            'filter.uidResolved': 'Account ID: {uid} (preserved across username changes)',
+            'filter.uidPending': 'Resolving account ID…',
+            'filter.reset': 'Reset',
+            'filter.dblClickReset': 'Double-click to reset',
+            'filter.brightness': 'Brightness',
+            'filter.contrast': 'Contrast',
+            'filter.saturation': 'Saturation',
+            'filter.audio.stereo': 'Stereo',
+            'filter.audio.stereoTitle': 'Original stereo',
+            'filter.audio.mono': 'Mono',
+            'filter.audio.monoTitle': 'Mono (mix Left + Right to both channels)',
+            'filter.audio.left': 'Left',
+            'filter.audio.leftTitle': 'Left channel only (mirrored to both ears)',
+            'filter.audio.right': 'Right',
+            'filter.audio.rightTitle': 'Right channel only (mirrored to both ears)',
+            'filter.audio.compLabel': '⚡ Compressor',
+            'filter.audio.compTitle': 'Dynamics compressor: tames loud peaks (e.g. tip alerts) and lifts quiet speech',
+            'filter.audio.on': 'On',
+            'filter.audio.off': 'Off',
+            'filter.presetSingle': '1 Preset',
+            'filter.presetPlural': '{count} Presets',
+
+            // Backup Export / Import
+            'backup.export': '⬇ Export',
+            'backup.exportTitle': 'Save all stored account filters & settings as JSON',
+            'backup.import': '⬆ Import',
+            'backup.importTitle': 'Load a JSON backup and merge with current settings',
+            'backup.exportedToast': '✓ Backup exported ({filters} presets, {uids} account IDs)',
+            'backup.importedToast': '✓ Imported: {filters} presets, {uids} account IDs',
+            'backup.invalidToast': 'Invalid JSON backup file',
+            'backup.readErrorToast': 'Failed to read backup file',
+
+            // Stats OSD & Pills
+            'stats.drops': '{count} drops',
+            'stats.bitrate': '{mbps} Mbps',
+            'stats.buffer': 'Buffer: {sec} s',
+            'stats.dropsDetail': 'Drops: {dropped}{total}',
+            'stats.noStream': 'No active video stream',
+            'stats.active': 'Active',
+
+            // HUD Buttons
+            'hud.openMvTitle': 'Start Multi-View split-screen here',
+            'hud.openMvQueuedTitle': 'Start Multi-View here with {count} queued streams',
+            'hud.sendToMv': '↗ To Multi-View',
+            'hud.inMv': '✓ In Multi-View',
+            'hud.removeFromRemoteTitle': 'Remove from open Multi-View tab',
+            'hud.sendToRemoteTitle': 'Send this room directly to the open Multi-View tab (no following required)',
+            'hud.addToQueue': '+ Multi-View List',
+            'hud.inQueue': '✓ List ({count})',
+            'hud.queueTitle': 'Queue room for Multi-View (cross-tab, no following required)',
+            'hud.closeMv': '✕ Close',
+            'hud.closeMvTitle': 'Exit Multi-View',
+            'hud.fullPageToggle': 'Toggle full-page video',
+            'hud.fullPageExitTitle': 'Exit full-page video (show chat)',
+            'hud.fullPageEnterTitle': 'Show video in full-page mode',
+            'hud.layoutBackToGrid': '⊞ Back to {grid}',
+            'hud.layoutBackToGridTitle': 'Exit Solo view and return to {grid} (Esc)',
+            'hud.layoutFocus': '⊞ 1+{others} Focus',
+            'hud.layoutGrid': '⊞ {grid}',
+            'hud.layoutSwitchTitle': 'Switch between {grid} and 1+{others} Focus layout',
+            'hud.drawerBtn': '+ Cams ({count}/{max})',
+            'hud.drawerBtnTitle': 'Add streams / Open tabs & Followed cams',
+
+            // Room Card Floating Button & Queue Bar
+            'card.badgeLive': '⊞ Live {index}',
+            'card.badgeQueued': '⊞ {index}',
+            'card.inRemote': '✓ Multi-View',
+            'card.sendRemote': '↗ Multi-View',
+            'card.removeRemoteTitle': 'Remove from open Multi-View tab',
+            'card.sendRemoteTitle': 'Send directly to open Multi-View tab (no following required)',
+            'card.selected': '✓ Selected',
+            'card.select': '⊞ Multi-View',
+            'card.removeQueueTitle': 'Remove from Multi-View selection',
+            'card.addQueueTitle': 'Select for Multi-View (no following required)',
+            'queue.openHere': '▶ Open here',
+            'queue.clearTitle': 'Clear selection',
+            'queue.barText': '⊞ Multi-View ({count}/{max}): {list}',
+
+            // Cross-Tab & Queue Toasts
+            'toast.sentToMv': '✓ {label} sent to Multi-View ({count}/{max})',
+            'toast.removedFromMv': 'Removed from Multi-View ({count}/{max})',
+            'toast.alreadyInMv': '{label} is already in Multi-View',
+            'toast.mvFull': 'Multi-View is full ({max}/{max})',
+            'toast.maxStreams': 'Maximum of {max} simultaneous streams reached',
+            'toast.removedFromQueue': 'Removed {label} from Multi-View selection',
+            'toast.alreadyQueued': '{label} is already queued ({count}/{max})',
+            'toast.queueFull': 'Selection full ({max}/{max}) – click "Open here"',
+            'toast.invalidRoom': 'Invalid room name or Chaturbate link',
+            'toast.invalidDrop': 'No valid Chaturbate room found in dropped link',
+            'toast.replaced': '⇄ {old} → {next}',
+            'toast.autoReplaced': '↻ {old} → {next} (auto-replaced)',
+            'toast.arExcluded': '🚫 {label} excluded from auto-replace',
+            'toast.arIncluded': '↻ {label} re-enabled for auto-replace',
+            'toast.arEnabled': '↻ Auto-Replace active (Offline > 10s / Private > 60s)',
+            'toast.arDisabled': 'Auto-Replace disabled',
+
+            // Multi-View Drawer
+            'drawer.title': 'Manage streams ({count}/{max})',
+            'drawer.titleInitial': 'Add streams',
+            'drawer.refreshTitle': 'Refresh open tabs & followed cams',
+            'drawer.addPlaceholder': 'Enter room name or URL…',
+            'drawer.filterPlaceholder': 'Filter list (name / tag)…',
+            'drawer.clearSearchTitle': 'Clear search',
+            'drawer.onlyPublic': '🟢 Public only',
+            'drawer.onlyPublicTitle': 'Only show public streams in the followed list',
+            'drawer.autoReplace': '↻ Auto-Replace',
+            'drawer.autoReplaceTitle': 'Automatically replace Offline (> 10s) or Private/Ticket (> 60s) tiles with a free followed cam',
+            'drawer.autoReplaceTitleExcluded': 'Automatically replace Offline (> 10s) or Private/Ticket (> 60s) tiles with a free followed cam ({count} excluded)',
+            'drawer.openTabsTitle': 'Open Tabs ({count})',
+            'drawer.openTabsFiltered': 'Open Tabs ({shown}/{total})',
+            'drawer.addAllOpenTabs': 'Add all',
+            'drawer.thisTab': 'This tab',
+            'drawer.openTab': 'Open tab',
+            'drawer.followedTitle': 'Followed Online ({count})',
+            'drawer.followedFiltered': 'Followed Online ({shown}/{total})',
+            'drawer.fillTo': 'Fill to {target}',
+            'drawer.fillTop4': 'Fill top 4',
+            'drawer.viewers': '{count} viewers',
+            'drawer.emptyFollowed': 'No online followed cams loaded (or not logged in). You can enter any room name/URL above or send rooms from other tabs.',
+            'drawer.emptyFiltered': 'No followed cams match the current filter.',
+            'drawer.rowTitle': 'Click to add/remove · Drag onto an active tile to replace',
+            'drawer.rowActive': '✓ Active',
+            'drawer.arExcludeTitle': 'Exclude from auto-replace',
+            'drawer.arIncludeTitle': 'Excluded from auto-replace – click to allow again',
+
+            // Multi-View Stage & Tiles
+            'stage.emptyTitle': 'Multi-View ready (up to {max} streams)',
+            'stage.emptyBody': 'Pick open browser tabs or followed cams on the right, enter any room name/URL, or send rooms from other Chaturbate tabs using "↗ To Multi-View".',
+            'stage.loadTop4': 'Load top 4 followed cams',
+            'tile.gripTitle': 'Drag onto another tile to swap positions',
+            'tile.prevTitle': 'Previous cam (←)',
+            'tile.nextTitle': 'Next cam (→)',
+            'tile.openRoomTitle': 'Open room in new tab',
+            'tile.muteTitle': 'Toggle audio for this tile',
+            'tile.focusTitle': 'Enlarge (1+N Focus) / back to grid',
+            'tile.soloEnterTitle': 'Solo full-window view',
+            'tile.soloExitTitle': 'Back to grid view (Esc)',
+            'tile.reloadTitle': 'Reconnect stream',
+            'tile.closeTitle': 'Close tile',
+            'tile.connecting': '🟡 Connecting to {label}…',
+            'tile.private': '🔒 {label} – Private Show (reconnecting automatically…)',
+            'tile.hidden': '🔒 {label} – Ticket / Hidden Show (reconnecting automatically…)',
+            'tile.group': '🔒 {label} – Group Show (reconnecting automatically…)',
+            'tile.offline': '🔴 {label} is offline',
+            'tile.password': '🔒 {label} is password protected',
+            'tile.waiting': '🟡 {label} – waiting for stream ({status})…',
+            'tile.noSource': 'no source',
+            'tile.noHls': 'No HLS support',
+            'tile.retrying': '🟡 {label} – retrying connection…',
+            'tile.arSearching': 'Finding next free followed cam…',
+            'tile.arCountdown': 'Auto-replacing in {sec}s…',
+
+            // Room Status Labels
+            'status.password': 'Password',
+            'status.public': 'Public',
+            'status.away': 'Away',
+            'status.private': 'Private',
+            'status.hidden': 'Ticket / Hidden',
+            'status.group': 'Group Show',
+            'status.offline': 'Offline',
+            'status.connecting': 'Connecting…',
+
+            // Tab Title
+            'title.mv': 'Multi-View',
+        },
+    };
+
+    function resolveLocale() {
+        const lang = (navigator.language || DEFAULT_LOCALE).toLowerCase().split('-')[0];
+        return I18N[lang] ? lang : DEFAULT_LOCALE;
+    }
+
+    const ACTIVE_LOCALE = resolveLocale();
+
+    function t(key, vars = null) {
+        const dict = I18N[ACTIVE_LOCALE] || I18N[DEFAULT_LOCALE];
+        let str = dict[key] ?? I18N[DEFAULT_LOCALE][key] ?? key;
+        if (vars) {
+            str = str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''));
+        }
+        return str;
+    }
+
+    // Both room lists and the player can change without a page reload.
+    const DEFAULT_CARD_WIDTH = 320; // default preferred minimum in CSS pixels
+    const MIN_CARD_WIDTH = 160;
+    const MAX_CARD_WIDTH = 640;
+    const CARD_WIDTH_STEP = 10;
+    const CARD_WIDTH_KEY = 'cardWidth';
+    const VIDEO_FILTERS_KEY = 'roomVideoFilters';
+    const ROOM_UID_MAP_KEY = 'roomUidBySlug';
+    const MAX_UID_CACHE_ENTRIES = 1000;
+    const MV_BUS_KEY = 'mvBusEvent';
+    const MV_HOST_KEY = 'mvActiveHost';
+    const MV_QUEUE_KEY = 'mvPendingQueue';
+    const MV_VOLUME_KEY = 'mvVolume';
+    const MV_ONLY_PUBLIC_KEY = 'mvOnlyPublic';
+    const MV_AUTO_REPLACE_KEY = 'mvAutoReplace';
+    const MV_AUTO_REPLACE_EXCLUDE_KEY = 'mvAutoReplaceExcluded';
+    const MAX_MV_TILES = 9;
+    const MV_HOST_TTL_MS = 15000;
+    const MV_STALL_MS = 6500;
+    const MV_AUTOREPLACE_OFFLINE_MS = 10000;
+    const MV_AUTOREPLACE_PRIVATE_MS = 60000;
+    const ALL_THUMBNAILS = '.RoomCardGrid .RoomCardThumbnail[data-room]';
+    const HOVER_DELAY_MS = 220;     // skip cards the pointer only crosses
+    const STREAM_TIMEOUT_MS = 4500; // keep snapshots if live playback is slow
+    const STREAM_STALL_MS = 2000;   // return to snapshots if playback stops
+    const FRAME_DELAY_MS = 300;     // wait after each loaded frame
+    // Match known list routes immediately (before the grid finishes rendering),
+    // and fall back to detecting #roomlist_root .RoomCardGrid for any other list page.
+    const LIST_PATH = /^\/(?:(?:[\w-]+-cams|tags?\/[^/]+)(?:\/.*)?|)?$/i;
+    const FOLLOWED_ONLINE_PATH = /^\/followed-cams(?:\/(?!offline(?:\/|$)).*)?$/i;
+    const THUMBNAIL = '#roomlist_root .RoomCardGrid .RoomCardThumbnail[data-room]';
+
+    // How long the full page view stays without a running stream. Reconnects and
+    // quality changes are shorter, private shows and going offline are not.
+    const BLACK_LIMIT_MS = 3000;         // no picture / player stopped or emptied
+    const FROZEN_LIMIT_MS = 5000;        // last picture still there, stream is stuck
+    const HIDDEN_PLAYER_LIMIT_MS = 1500; // site hid the player wrapper (.vjs-hidden)
+    const TAB_WAKE_GRACE_MS = 1500;      // max grace after switching back to a hidden tab
+    const RECOVERY_MS = 3500;            // continuous playback needed after a stall timeout
+
+    // A running video sends progress about four times a second. After this time
+    // without any, another running video may take over at once.
+    const STALLED_MS = 1000;
+
+    // A pause this soon after a click on the video or a key press is the user's.
+    const USER_INPUT_MS = 1000;
+
+    const CHECK_INTERVAL_MS = 1000;
+    const PRIVATE_POLL_MS = 12000;          // poll room_status while waiting out a private show
+    const PRIVATE_RECONNECT_GRACE_MS = 4500; // let Chaturbate's own player recover first
+    const RECONNECT_COOLDOWN_MS = 30000;    // guard against rapid reload loops
+
+    // true: writes to the console (F12) what the script sees and decides.
+    const DEBUG = false;
+
+    // A fallback for players without the site's usual #chat-player wrapper.
+    const MIN_VIDEO_WIDTH = 300;
+
+    // Rooms are a single path segment. User names consist of letters, digits and
+    // underscores, so list pages such as /followed-cams/ do not match.
+    const ROOM_PATH = /^\/(\w+)\/?$/;
+
+    // Addresses that look like a room but may contain other videos.
+    const NOT_ROOMS = ['discover', 'fullvideo', 'messages', 'my_collection', 'photo_videos'];
+
+    // Recorded clips (e.g. in a profile) are plain files, live streams are not.
+    const CLIP_URL = /^https?:[^?#]+\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i;
+
+    // z-index 999 covers the page but not the dialogs of the site.
+    const ATTRIBUTE = 'data-full-page-video';
+    const CSS = `
+        html[data-fpv-list] #roomlist_root .RoomCardGrid {
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--fpv-card-width, ${DEFAULT_CARD_WIDTH}px)), 1fr)) !important;
+        }
+        html[data-fpv-list] #roomlist_root .RoomCardGrid > .RoomCard {
+            width: auto !important;
+            min-width: 0;
+            justify-self: stretch;
+        }
+        html[data-fpv-followed] #roomlist_root .RoomCardGrid > .RoomCard:has(
+            .thumbnail_label_c_private_show,
+            .privateSpyBadge.spyTokens,
+            .RoomCardLabelPill--private:not([href*="private_price"]),
+            .RoomCardLabelPill--spy
+        ) {
+            order: 1;
+        }
+        html[data-fpv-list] #roomlist_root .RoomCardThumbnail {
+            width: 100% !important;
+            height: auto !important;
+            aspect-ratio: 16 / 9;
+            position: relative;
+        }
+        html[data-fpv-list] #roomlist_root .RoomCardThumbnail__image,
+        html[data-fpv-list] #roomlist_root .fpv-preview {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain;
+        }
+        #roomlist_root .RoomCardThumbnail > .fpv-preview {
+            position: absolute;
+            inset: 0;
+            background: #000;
+            pointer-events: none;
+        }
+        html body [${ATTRIBUTE}][${ATTRIBUTE}][${ATTRIBUTE}],
+        html body [${ATTRIBUTE}][${ATTRIBUTE}][${ATTRIBUTE}] > video {
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            max-height: none !important;
+            aspect-ratio: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+            box-sizing: border-box !important;
+            transform: none !important;
+            translate: none !important;
+            scale: none !important;
+            rotate: none !important;
+            clip-path: none !important;
+        }
+        html body [${ATTRIBUTE}][${ATTRIBUTE}][${ATTRIBUTE}] {
+            position: fixed !important;
+            display: block !important;
+            overflow: hidden !important;
+            z-index: 999 !important;
+            background: #000 !important;
+        }
+        html body [${ATTRIBUTE}][${ATTRIBUTE}][${ATTRIBUTE}] > video {
+            position: absolute !important;
+            display: block !important;
+            margin: auto !important;
+            object-fit: contain !important;
+            object-position: center !important;
+            background: transparent !important;
+            z-index: 2147483647 !important;
+        }
+        body :has([${ATTRIBUTE}]) {
+            transform: none !important;
+            translate: none !important;
+            scale: none !important;
+            rotate: none !important;
+            filter: none !important;
+            backdrop-filter: none !important;
+            perspective: none !important;
+            contain: none !important;
+            will-change: auto !important;
+            clip-path: none !important;
+            mask: none !important;
+        }
+        html:has([${ATTRIBUTE}]), html:has([${ATTRIBUTE}]) > body {
+            overflow: hidden !important;
+        }
+        #fpv-hud {
+            position: fixed;
+            top: 6px;
+            right: 6px;
+            z-index: 2147483646;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            opacity: 0.45;
+            transition: opacity 0.18s ease;
+            font: 500 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #fpv-hud:hover,
+        #fpv-hud[data-open],
+        #fpv-hud[data-mv-open] {
+            opacity: 1;
+        }
+        #fpv-hud[data-mv-open] {
+            top: 4px;
+            right: 8px;
+        }
+        #fpv-hud[data-mv-solo][data-solo-idle]:not(:hover):not([data-open]) {
+            opacity: 0.25;
+        }
+        .fpv-hud-btn,
+        #full-page-video-toggle {
+            all: initial;
+            box-sizing: border-box;
+            height: 32px;
+            min-width: 32px;
+            padding: 0 8px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 999px;
+            background: rgba(16, 20, 26, 0.82);
+            backdrop-filter: blur(8px);
+            color: #f3f6fa;
+            font: 500 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+        }
+        #full-page-video-toggle {
+            width: 32px;
+            padding: 0;
+        }
+        .fpv-hud-btn[hidden],
+        #full-page-video-toggle[hidden],
+        #fpv-hud[data-mv-open] > #full-page-video-toggle,
+        #fpv-hud[data-mv-open] > #fpv-send-mv-btn,
+        #fpv-hud[data-mv-open] > #fpv-open-mv-btn,
+        .fpv-mv-tbtn[hidden],
+        .fpv-mv-qbtn[hidden],
+        #fpv-list-mv-btn[hidden] {
+            display: none !important;
+        }
+        .fpv-hud-btn:hover,
+        #full-page-video-toggle:hover {
+            background: rgba(30, 38, 50, 0.95);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+        .fpv-hud-btn[data-active] {
+            border-color: #4cc2ff;
+            color: #7ad4ff;
+            background: rgba(14, 45, 68, 0.88);
+        }
+        .fpv-hud-btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+        #fpv-filter-panel {
+            position: fixed;
+            top: 44px;
+            right: 6px;
+            z-index: 2147483646;
+            width: 262px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(14, 18, 24, 0.94);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+            color: #eef2f7;
+            font: 500 12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #fpv-filter-panel[hidden] {
+            display: none !important;
+        }
+        .fpv-filter-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        #fpv-filter-title {
+            font-weight: 600;
+            font-size: 12px;
+            color: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #fpv-filter-reset {
+            all: initial;
+            padding: 3px 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.07);
+            color: #cdd6e2;
+            font: 500 11px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            cursor: pointer;
+        }
+        #fpv-filter-reset:hover {
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff;
+        }
+        .fpv-filter-row {
+            display: grid;
+            grid-template-columns: 68px 1fr 38px;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .fpv-filter-label {
+            color: #c2ccd8;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .fpv-filter-val {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            color: #8fa1b5;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .fpv-filter-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            margin: 0;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.2);
+            outline: none;
+            cursor: pointer;
+        }
+        .fpv-filter-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            border: 0;
+            background: #4cc2ff;
+            cursor: pointer;
+        }
+        .fpv-filter-slider::-moz-range-thumb {
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            border: 0;
+            background: #4cc2ff;
+            cursor: pointer;
+        }
+        .fpv-audio-section {
+            margin-top: 11px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .fpv-audio-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .fpv-audio-seg {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 3px;
+            flex: 1 1 auto;
+        }
+        .fpv-audio-seg-btn {
+            all: initial;
+            box-sizing: border-box;
+            padding: 5px 4px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.05);
+            color: #c2ccd8;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            text-align: center;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        }
+        .fpv-audio-seg-btn:hover {
+            background: rgba(255, 255, 255, 0.14);
+            color: #fff;
+        }
+        .fpv-audio-seg-btn[data-active] {
+            border-color: #4cc2ff;
+            background: rgba(14, 98, 145, 0.88);
+            color: #fff;
+        }
+        .fpv-audio-comp-btn {
+            all: initial;
+            box-sizing: border-box;
+            width: 100%;
+            padding: 6px 9px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.05);
+            color: #c7d2de;
+            font: 600 11px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        }
+        .fpv-audio-comp-btn:hover {
+            background: rgba(255, 255, 255, 0.13);
+            color: #fff;
+        }
+        .fpv-audio-comp-btn[data-on] {
+            border-color: #4cc2ff;
+            background: rgba(14, 98, 145, 0.85);
+            color: #fff;
+        }
+        .fpv-audio-comp-state {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            opacity: 0.85;
+        }
+        .fpv-filter-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-top: 12px;
+            padding-top: 9px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        #fpv-backup-meta {
+            color: #8fa1b5;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-filter-footer-btns {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            flex-shrink: 0;
+        }
+        .fpv-backup-btn {
+            all: initial;
+            padding: 4px 7px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.07);
+            color: #d6dfea;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .fpv-backup-btn:hover {
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff;
+        }
+        .fpv-mv-stats {
+            padding: 1px 6px;
+            border-radius: 5px;
+            background: rgba(12, 16, 22, 0.78);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #b7c8da;
+            font: 500 10px/1.3 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            flex-shrink: 0;
+            cursor: default;
+        }
+        .fpv-mv-stats[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-stats[data-warn] {
+            border-color: rgba(255, 196, 77, 0.55);
+            color: #ffd37a;
+        }
+        .fpv-mv-stats-tip {
+            position: absolute;
+            top: calc(100% - 2px);
+            left: 9px;
+            max-width: calc(100% - 18px);
+            box-sizing: border-box;
+            z-index: 12;
+            padding: 6px 9px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(10, 14, 20, 0.95);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+            color: #e6eef7;
+            font: 500 11px/1.4 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            white-space: normal;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.12s ease;
+        }
+        .fpv-mv-stats:hover .fpv-mv-stats-tip {
+            opacity: 1;
+            visibility: visible;
+        }
+        #fpv-stats-osd {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 2147483646;
+            padding: 8px 11px;
+            border-radius: 9px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(10, 14, 20, 0.86);
+            backdrop-filter: blur(8px);
+            color: #e6eef7;
+            font: 500 11px/1.45 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            user-select: none;
+            white-space: pre;
+        }
+        #fpv-stats-osd[hidden] {
+            display: none !important;
+        }
+        #fpv-card-size {
+            flex: 0 0 auto;
+            align-self: flex-start;
+            height: 34px;
+            margin-right: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #525252;
+            font: 500 12px/1 UbuntuMedium, UbuntuRegular, Arial, Helvetica, sans-serif;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .DesktopHeaderContainer > #fpv-card-size {
+            position: absolute;
+            right: 24px;
+            bottom: 0;
+            height: 38px;
+            margin-right: 0;
+            z-index: 1;
+        }
+        .darkmode #fpv-card-size {
+            color: #b3b3b3;
+        }
+        #fpv-card-size-icon {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+            cursor: pointer;
+            opacity: 0.85;
+        }
+        #fpv-card-size-icon:hover {
+            opacity: 1;
+            color: #222;
+        }
+        .darkmode #fpv-card-size-icon:hover {
+            color: #fff;
+        }
+        #fpv-card-size-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 120px;
+            height: 4px;
+            margin: 0;
+            border-radius: 999px;
+            background: #e0e0e0;
+            outline: none;
+            cursor: pointer;
+        }
+        .darkmode #fpv-card-size-slider {
+            background: #2d3e50;
+        }
+        #fpv-card-size-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 0;
+            background: #0c6a93;
+            cursor: pointer;
+            transition: transform 0.1s ease;
+        }
+        #fpv-card-size-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        .darkmode #fpv-card-size-slider::-webkit-slider-thumb {
+            background: #68b5f0;
+        }
+        #fpv-card-size-slider::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 0;
+            background: #0c6a93;
+            cursor: pointer;
+        }
+        .darkmode #fpv-card-size-slider::-moz-range-thumb {
+            background: #68b5f0;
+        }
+        #fpv-card-size-value {
+            min-width: 40px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+        }
+        #fpv-list-mv-btn {
+            all: initial;
+            box-sizing: border-box;
+            height: 26px;
+            padding: 0 10px;
+            margin-left: 4px;
+            border-radius: 6px;
+            border: 1px solid rgba(12, 106, 147, 0.45);
+            background: rgba(12, 106, 147, 0.12);
+            color: #0c6a93;
+            font: 600 12px/1 UbuntuMedium, system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        #fpv-list-mv-btn:hover {
+            background: rgba(12, 106, 147, 0.22);
+        }
+        .darkmode #fpv-list-mv-btn {
+            border-color: rgba(104, 181, 240, 0.45);
+            background: rgba(104, 181, 240, 0.14);
+            color: #7ec4f8;
+        }
+        .darkmode #fpv-list-mv-btn:hover {
+            background: rgba(104, 181, 240, 0.26);
+        }
+        #fpv-list-mv-btn svg {
+            width: 13px;
+            height: 13px;
+        }
+        .RoomCardThumbnail[data-fpv-mv-badge]::after {
+            content: attr(data-fpv-mv-badge);
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            z-index: 6;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(10, 122, 178, 0.92);
+            color: #fff;
+            font: 700 11px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+            pointer-events: none;
+        }
+        #fpv-card-mv-float {
+            all: initial;
+            position: fixed;
+            z-index: 99990;
+            box-sizing: border-box;
+            height: 24px;
+            padding: 0 7px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            background: rgba(14, 19, 26, 0.88);
+            backdrop-filter: blur(6px);
+            color: #f2f6fa;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            user-select: none;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+        }
+        #fpv-card-mv-float[hidden] {
+            display: none !important;
+        }
+        #fpv-card-mv-float:hover {
+            background: rgba(14, 96, 142, 0.95);
+            border-color: #6bd0ff;
+            color: #fff;
+        }
+        #fpv-card-mv-float[data-active] {
+            background: rgba(12, 118, 172, 0.95);
+            border-color: #7ad4ff;
+            color: #fff;
+        }
+        #fpv-mv-queue-bar {
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            z-index: 2147483644;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(76, 194, 255, 0.45);
+            background: rgba(12, 17, 24, 0.94);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            color: #eef3f8;
+            font: 500 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #fpv-mv-queue-bar[hidden] {
+            display: none !important;
+        }
+        #fpv-mv-queue-text {
+            max-width: 280px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-mv-qbtn {
+            all: initial;
+            box-sizing: border-box;
+            padding: 5px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.08);
+            color: #e6edf5;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            cursor: pointer;
+            user-select: none;
+        }
+        .fpv-mv-qbtn:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+        .fpv-mv-qbtn[data-primary] {
+            border-color: #3db8ff;
+            background: #0d74ab;
+            color: #fff;
+        }
+        .fpv-mv-qbtn[data-primary]:hover {
+            background: #1189c9;
+        }
+        #fpv-toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2147483647;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(122, 212, 255, 0.45);
+            background: rgba(12, 18, 26, 0.94);
+            backdrop-filter: blur(10px);
+            color: #f2f7fc;
+            font: 600 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+        #fpv-toast[hidden] {
+            display: none !important;
+        }
+        html:has(#fpv-multiview:not([hidden])),
+        html:has(#fpv-multiview:not([hidden])) > body {
+            overflow: hidden !important;
+        }
+        #fpv-multiview {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483645;
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+            padding-top: 40px;
+            box-sizing: border-box;
+            background: #05070a;
+            color: #eef3f8;
+            font: 500 12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #fpv-multiview[hidden] {
+            display: none !important;
+        }
+        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]) {
+            padding-top: 0;
+        }
+        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]) > #fpv-mv-stage {
+            border-top: 0;
+        }
+        #fpv-mv-stage {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 100%;
+            display: grid;
+            gap: 3px;
+            background: #05070a;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            box-sizing: border-box;
+            position: relative;
+        }
+        #fpv-mv-stage[data-count="0"] {
+            grid-template-columns: 1fr;
+            grid-template-rows: 1fr;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="1"],
+        #fpv-mv-stage[data-layout="focus"][data-count="1"] {
+            grid-template-columns: 1fr;
+            grid-template-rows: 1fr;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="2"] {
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr;
+        }
+        @media (max-aspect-ratio: 1/1) {
+            #fpv-mv-stage[data-layout="grid"][data-count="2"] {
+                grid-template-columns: 1fr;
+                grid-template-rows: 1fr 1fr;
+            }
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="3"] {
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="3"] > .fpv-mv-tile[data-mv-center-row] {
+            grid-column: 1 / -1;
+            width: calc(50% - 1.5px);
+            justify-self: center;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="4"] {
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="5"],
+        #fpv-mv-stage[data-layout="grid"][data-count="6"] {
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(2, 1fr);
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="7"],
+        #fpv-mv-stage[data-layout="grid"][data-count="8"],
+        #fpv-mv-stage[data-layout="grid"][data-count="9"] {
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"] {
+            grid-auto-flow: dense;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="2"] {
+            grid-template-columns: 3fr 1fr;
+            grid-template-rows: 1fr;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="3"] {
+            grid-template-columns: 3fr 1fr;
+            grid-template-rows: repeat(2, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="4"] {
+            grid-template-columns: 3fr 1fr;
+            grid-template-rows: repeat(3, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="5"] {
+            grid-template-columns: 3fr 1fr;
+            grid-template-rows: repeat(4, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="6"],
+        #fpv-mv-stage[data-layout="focus"][data-count="7"] {
+            grid-template-columns: 2.3fr 1fr 1fr;
+            grid-template-rows: repeat(3, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="8"],
+        #fpv-mv-stage[data-layout="focus"][data-count="9"] {
+            grid-template-columns: 2.5fr 1fr 1fr;
+            grid-template-rows: repeat(4, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"] > .fpv-mv-tile[data-focused] {
+            grid-column: 1;
+            grid-row: 1 / -1;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="2"] > .fpv-mv-tile:not([data-focused]),
+        #fpv-mv-stage[data-layout="focus"][data-count="3"] > .fpv-mv-tile:not([data-focused]),
+        #fpv-mv-stage[data-layout="focus"][data-count="4"] > .fpv-mv-tile:not([data-focused]),
+        #fpv-mv-stage[data-layout="focus"][data-count="5"] > .fpv-mv-tile:not([data-focused]) {
+            grid-column: 2;
+        }
+        #fpv-mv-stage[data-layout="solo"] {
+            grid-template-columns: 1fr;
+            grid-template-rows: 1fr;
+        }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile:not([data-solo]) {
+            display: none !important;
+        }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-grip {
+            display: none !important;
+        }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-bar {
+            top: auto;
+            bottom: 0;
+            padding: 10px 14px;
+            background: linear-gradient(0deg, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0) 100%);
+            opacity: 1;
+        }
+        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-bar:not(:hover) {
+            opacity: 0 !important;
+            pointer-events: none;
+        }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-stats-tip {
+            top: auto;
+            bottom: calc(100% - 2px);
+            left: 14px;
+        }
+        .fpv-mv-solo-nav {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .fpv-mv-solo-nav[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-solo-pos {
+            color: #9fb4ca;
+            font: 600 11px/1 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            padding: 0 2px;
+            white-space: nowrap;
+        }
+        .fpv-mv-empty {
+            margin: auto;
+            text-align: center;
+            color: #8fa1b5;
+            max-width: 380px;
+            padding: 24px;
+        }
+        .fpv-mv-empty h3 {
+            margin: 0 0 8px;
+            color: #eef3f8;
+            font-size: 16px;
+        }
+        .fpv-mv-empty p {
+            margin: 0 0 14px;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+        .fpv-mv-tile {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            container-type: size;
+            width: 100%;
+            height: 100%;
+            min-width: 0;
+            min-height: 0;
+            background: #000;
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .fpv-mv-tile[data-dragging] {
+            opacity: 0.52;
+        }
+        .fpv-mv-tile[data-drop]::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            box-shadow: inset 0 0 0 3px #42e695;
+            background: rgba(66, 230, 149, 0.08);
+            pointer-events: none;
+            z-index: 5;
+        }
+        .fpv-mv-grip {
+            color: rgba(255, 255, 255, 0.55);
+            font-size: 13px;
+            line-height: 1;
+            letter-spacing: -1px;
+            cursor: grab;
+            flex-shrink: 0;
+            padding: 2px 2px 2px 0;
+        }
+        .fpv-mv-bar:active .fpv-mv-grip {
+            cursor: grabbing;
+        }
+        .fpv-mv-video {
+            width: 100% !important;
+            height: 100% !important;
+            display: block !important;
+            object-fit: contain !important;
+            background: transparent !important;
+        }
+        .fpv-mv-video[data-fpv-ar] {
+            width: min(100cqw, calc(100cqh * var(--fpv-ar))) !important;
+            height: min(100cqh, calc(100cqw / var(--fpv-ar))) !important;
+            object-fit: contain !important;
+        }
+        .fpv-mv-bar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 3;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 9px;
+            background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
+            opacity: 0;
+            transition: opacity 0.16s ease;
+        }
+        .fpv-mv-tile:hover .fpv-mv-bar,
+        .fpv-mv-tile[data-unmuted] .fpv-mv-bar {
+            opacity: 1;
+        }
+        .fpv-mv-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .fpv-mv-room-link {
+            color: #f3f7fb;
+            font-weight: 600;
+            font-size: 12px;
+            text-decoration: none;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+        }
+        .fpv-mv-room-link:hover {
+            color: #7ad4ff;
+            text-decoration: underline;
+        }
+        .fpv-mv-vol-pill {
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: rgba(15, 118, 175, 0.85);
+            color: #fff;
+            font-size: 10px;
+            font-variant-numeric: tabular-nums;
+        }
+        .fpv-mv-vol-pill[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .fpv-mv-tbtn {
+            all: initial;
+            box-sizing: border-box;
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(14, 18, 24, 0.78);
+            color: #e9eff7;
+            font: 600 12px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .fpv-mv-tbtn:hover {
+            background: rgba(32, 42, 56, 0.95);
+            border-color: rgba(255, 255, 255, 0.45);
+        }
+        .fpv-mv-tbtn[data-on] {
+            border-color: #4cc2ff;
+            background: rgba(14, 98, 145, 0.9);
+            color: #fff;
+        }
+        .fpv-mv-status {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 16px;
+            text-align: center;
+            background: rgba(6, 9, 13, 0.86);
+            color: #c5d0dc;
+            font-size: 13px;
+            pointer-events: none;
+        }
+        .fpv-mv-status[hidden] {
+            display: none !important;
+        }
+        #fpv-mv-drawer {
+            width: 320px;
+            flex: 0 0 320px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: rgba(12, 16, 22, 0.98);
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            border-left: 1px solid rgba(255, 255, 255, 0.12);
+            box-sizing: border-box;
+        }
+        #fpv-mv-drawer[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-drawer-top {
+            padding: 10px 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .fpv-mv-drawer-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 600;
+            font-size: 13px;
+            color: #fff;
+        }
+        .fpv-mv-add-form {
+            display: flex;
+            gap: 6px;
+        }
+        .fpv-mv-filter-row {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        .fpv-mv-toggle-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .fpv-mv-pill-toggle {
+            all: initial;
+            box-sizing: border-box;
+            flex: 1 1 auto;
+            height: 26px;
+            padding: 0 8px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.05);
+            color: #c2ccd8;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .fpv-mv-pill-toggle:hover {
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
+        }
+        .fpv-mv-pill-toggle[data-on] {
+            border-color: #4cc2ff;
+            background: rgba(14, 92, 138, 0.55);
+            color: #e6f6ff;
+        }
+        .fpv-mv-status-sub {
+            font-size: 11px;
+            color: #8fa1b5;
+        }
+        .fpv-mv-add-input {
+            all: initial;
+            box-sizing: border-box;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 30px;
+            padding: 0 10px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.06);
+            color: #f2f6fa;
+            font: 400 12px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+        }
+        .fpv-mv-add-input:focus {
+            border-color: #4cc2ff;
+            background: rgba(255, 255, 255, 0.1);
+        }
+        .fpv-mv-drawer-list {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            padding: 8px 10px 16px;
+        }
+        .fpv-mv-sec-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 10px 2px 6px;
+            color: #8fa1b5;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .fpv-mv-sec-hdr:first-child {
+            margin-top: 2px;
+        }
+        .fpv-mv-item {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            background: rgba(255, 255, 255, 0.03);
+            cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease;
+        }
+        .fpv-mv-item:hover {
+            background: rgba(255, 255, 255, 0.09);
+            border-color: rgba(255, 255, 255, 0.16);
+        }
+        .fpv-mv-item[data-selected] {
+            border-color: rgba(76, 194, 255, 0.55);
+            background: rgba(14, 92, 138, 0.28);
+        }
+        .fpv-mv-item[data-dragging] {
+            opacity: 0.45;
+        }
+        .fpv-mv-thumb {
+            width: 56px;
+            height: 32px;
+            border-radius: 4px;
+            object-fit: cover;
+            background: #10151c;
+            flex-shrink: 0;
+        }
+        .fpv-mv-meta {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .fpv-mv-name {
+            color: #eef3f8;
+            font-weight: 600;
+            font-size: 12px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-mv-sub {
+            color: #8899ac;
+            font-size: 11px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-mv-badge {
+            font-size: 11px;
+            font-weight: 600;
+            color: #7ad4ff;
+            flex-shrink: 0;
+        }
+        .fpv-mv-ar-btn {
+            all: initial;
+            box-sizing: border-box;
+            width: 22px;
+            height: 22px;
+            border-radius: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: #a9bbd0;
+            font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            cursor: pointer;
+            opacity: 0.34;
+            transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        }
+        .fpv-mv-ar-btn[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-item:hover .fpv-mv-ar-btn {
+            opacity: 0.85;
+        }
+        .fpv-mv-ar-btn:hover {
+            opacity: 1 !important;
+            border-color: rgba(255, 130, 130, 0.55);
+            background: rgba(215, 58, 73, 0.18);
+            color: #ffd3d6;
+        }
+        .fpv-mv-ar-btn[data-excluded] {
+            opacity: 1 !important;
+            border-color: rgba(255, 118, 118, 0.6);
+            background: rgba(215, 58, 73, 0.24);
+            color: #ffb8bd;
+        }
+        .fpv-mv-ar-btn[data-excluded]:hover {
+            background: rgba(215, 58, 73, 0.38);
+            border-color: rgba(255, 148, 148, 0.8);
+        }
+    `;
+
+    let room = null;       // name of the open room, null on all other pages
+    let enabled = true;    // false after switching the view off in this room
+    let live = null;       // running stream: { video, lastProgress, pausedByUser, hiddenSince, stoppedSince }
+    let stalledInRoom = false; // true after a freeze timeout so dead HLS tail reloads do not bounce back
+    let previous = null;   // old room's video, any other video is preferred to it
+    let lastInput = -Infinity;    // last click on the video or key press in this room
+    let shown = null;      // applied view: { video, container, controls }
+    let style = null;
+    let preview = null;
+    const progressByVideo = new WeakMap();
+
+    function stopPreview() {
+        if (!preview) return;
+        const state = preview;
+        preview = null;
+        state.stopFrames();
+        state.stopStream?.();
+    }
+
+    // Keep the original lazy-loaded image in place. Show snapshots until
+    // the video is playing, and again if the stream fails or stalls.
+    function startPreview(link) {
+        const name = link.dataset.room;
+        const original = link.querySelector('img.RoomCardThumbnail__image');
+        if (!original || !/^\w+$/.test(name)) return;
+        const image = new Image();
+        image.className = 'fpv-preview';
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        const state = { link, image, stopFrames, started: performance.now() };
+        preview = state;
+        let timer, fallback = false;
+
+        function active() {
+            if (preview !== state) return false;
+            if (!document.hidden && link.matches(':hover') && link.dataset.room === name
+                && original.parentElement === link && link.isConnected) return true;
+            stopPreview();
+            return false;
+        }
+
+        function stopFrames() {
+            clearTimeout(timer);
+            image.onload = image.onerror = null;
+            image.removeAttribute('src');
+            image.remove();
+        }
+
+        function loadFrame() {
+            if (!active()) return;
+            image.onload = showFrame;
+            image.onerror = frameError;
+            if (fallback) {
+                const url = new URL(original.currentSrc || original.src, location.href);
+                if (url.origin !== 'https://thumb.live.mmcdn.com') return stopFrames();
+                url.search = String(Date.now());
+                image.src = url.href;
+            } else {
+                image.src = `https://jpeg.live.mmcdn.com/stream?room=${name}&f=${Date.now()}`;
+            }
+        }
+
+        function showFrame() {
+            if (!active()) return;
+            if (!image.isConnected) original.after(image);
+            timer = setTimeout(loadFrame, fallback ? 3000 : FRAME_DELAY_MS);
+        }
+        function frameError() {
+            if (!active()) return;
+            image.remove();
+            if (fallback || !original.src) return stopFrames();
+            fallback = true;
+            timer = setTimeout(loadFrame, 500);
+        }
+        timer = setTimeout(() => {
+            if (!active()) return;
+            loadFrame();
+            startStream(state, name, original, active, loadFrame);
+        }, HOVER_DELAY_MS);
+    }
+
+    const liveRoomStatuses = new Map(); // slug -> { status, ts }
+    let onLiveRoomStatusChanged = null;
+
+    function getCsrfToken() {
+        return document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
+    }
+
+    async function fetchRoomStreamInfo(roomSlug, signal) {
+        const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+        const csrf = getCsrfToken();
+        if (csrf) headers['X-CSRFToken'] = csrf;
+        const response = await fetch('/get_edge_hls_url_ajax/', {
+            method: 'POST',
+            headers,
+            body: new URLSearchParams({ room_slug: roomSlug, bandwidth: 'high' }),
+            signal,
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        const cleanSlug = String(roomSlug || '').toLowerCase();
+        const liveStatus = String(data?.room_status || '').toLowerCase();
+        if (cleanSlug && liveStatus) {
+            const prev = liveRoomStatuses.get(cleanSlug)?.status;
+            liveRoomStatuses.set(cleanSlug, { status: liveStatus, ts: Date.now() });
+            if (prev !== liveStatus && typeof onLiveRoomStatusChanged === 'function') {
+                onLiveRoomStatusChanged(cleanSlug, liveStatus);
+            }
+        }
+        return data;
+    }
+
+    async function startStream(state, name, original, active, loadFrame) {
+        const controller = new AbortController();
+        const { signal } = controller;
+        const video = document.createElement('video');
+        video.className = 'fpv-preview';
+        video.muted = video.defaultMuted = true;
+        video.playsInline = true;
+        video.disablePictureInPicture = true;
+        video.style.opacity = '0';
+        let hls, playing = false;
+        let timeout = setTimeout(() => fail('startup timeout'), STREAM_TIMEOUT_MS);
+
+        state.stopStream = () => {
+            clearTimeout(timeout);
+            controller.abort();
+            hls?.destroy();
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            video.remove();
+            state.stopStream = null;
+        };
+
+        function fail(reason) {
+            if (signal.aborted) return;
+            log('preview fallback', reason);
+            state.image.dataset.fallback = reason;
+            state.stopStream();
+            if (playing && active()) loadFrame();
+        }
+
+        function watchPlayback() {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => fail('stalled'), STREAM_STALL_MS);
+        }
+
+        video.addEventListener('error', () => fail('video error'), { signal });
+        video.addEventListener('playing', () => {
+            if (!active()) return;
+            watchPlayback();
+            if (playing) return;
+            playing = true;
+            state.stopFrames();
+            video.style.opacity = '1';
+            video.dataset.startMs = Math.round(performance.now() - state.started);
+            log('preview playing after', video.dataset.startMs, 'ms');
+        }, { signal });
+        video.addEventListener('timeupdate', () => {
+            if (playing && active()) watchPlayback();
+        }, { signal });
+        video.addEventListener('ended', () => fail('ended'), { signal });
+
+        try {
+            // Ask the site for this room's public stream without opening a chat.
+            const data = await fetchRoomStreamInfo(name, signal);
+            if (signal.aborted || !active()) return;
+            if (!data.success || data.room_status !== 'public' || !data.url
+                || new URL(data.url).protocol !== 'https:') return fail('no public stream');
+
+            original.after(video);
+            if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                hls = new Hls({
+                    startLevel: 0,
+                    capLevelToPlayerSize: true,
+                    maxBufferLength: 4,
+                    maxMaxBufferLength: 8,
+                    backBufferLength: 0,
+                    enableWorker: false,
+                });
+                hls.on(Hls.Events.ERROR, (_, error) => {
+                    if (error.fatal) fail(error.details);
+                });
+                hls.attachMedia(video);
+                hls.loadSource(data.url);
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = data.url;
+            } else {
+                return fail('no HLS support');
+            }
+            await video.play();
+        } catch (error) {
+            fail(error.name);
+        }
+    }
+
+    document.addEventListener('pointerover', (event) => {
+        if (event.pointerType === 'touch' || isMultiViewOpen()) return;
+        const anyThumb = event.target.closest(ALL_THUMBNAILS);
+        if (anyThumb) positionCardMvButton(anyThumb);
+        if (!document.documentElement.hasAttribute('data-fpv-list')
+            || location.pathname.includes('/offline')) return;
+        const link = event.target.closest(THUMBNAIL);
+        if (!link || link === preview?.link) return;
+        stopPreview();
+        startPreview(link);
+    }, true);
+
+    document.addEventListener('pointerout', ({ target, relatedTarget }) => {
+        if (preview && preview.link.contains(target) && !preview.link.contains(relatedTarget)) stopPreview();
+        if (hoveredCardThumb && (hoveredCardThumb.contains(target) || target === cardMvFloatBtn)
+            && !hoveredCardThumb.contains(relatedTarget) && relatedTarget !== cardMvFloatBtn
+            && !cardMvFloatBtn.contains(relatedTarget)) {
+            hideCardMvButton();
+        }
+    }, true);
+    window.addEventListener('scroll', () => {
+        if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
+    }, { passive: true });
+    window.addEventListener('pagehide', () => {
+        stopPreview();
+        hideCardMvButton();
+        handleTabPageHide();
+    });
+
+    function clampCardWidth(value) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return DEFAULT_CARD_WIDTH;
+        const stepped = Math.round(num / CARD_WIDTH_STEP) * CARD_WIDTH_STEP;
+        return Math.min(MAX_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, stepped));
+    }
+
+    let cardWidth = clampCardWidth(GM_getValue(CARD_WIDTH_KEY, DEFAULT_CARD_WIDTH));
+
+    const sizeControl = document.createElement('div');
+    sizeControl.id = 'fpv-card-size';
+    sizeControl.title = t('list.cardWidthTitle');
+
+    const sizeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    sizeIcon.id = 'fpv-card-size-icon';
+    sizeIcon.setAttribute('viewBox', '0 0 16 16');
+    sizeIcon.setAttribute('fill', 'currentColor');
+    sizeIcon.setAttribute('aria-hidden', 'true');
+    for (const [x, y] of [[1, 1], [9, 1], [1, 9], [9, 9]]) {
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', String(x));
+        rect.setAttribute('y', String(y));
+        rect.setAttribute('width', '6');
+        rect.setAttribute('height', '6');
+        rect.setAttribute('rx', '1');
+        sizeIcon.append(rect);
+    }
+
+    const sizeSlider = document.createElement('input');
+    sizeSlider.id = 'fpv-card-size-slider';
+    sizeSlider.type = 'range';
+    sizeSlider.min = String(MIN_CARD_WIDTH);
+    sizeSlider.max = String(MAX_CARD_WIDTH);
+    sizeSlider.step = String(CARD_WIDTH_STEP);
+    sizeSlider.setAttribute('aria-label', t('list.cardWidthAria'));
+
+    const sizeValue = document.createElement('span');
+    sizeValue.id = 'fpv-card-size-value';
+
+    function applyCardWidth(value, persist = false) {
+        cardWidth = clampCardWidth(value);
+        document.documentElement?.style.setProperty('--fpv-card-width', `${cardWidth}px`);
+        sizeSlider.value = String(cardWidth);
+        sizeValue.textContent = `${cardWidth}px`;
+        if (persist) GM_setValue(CARD_WIDTH_KEY, cardWidth);
+    }
+
+    sizeSlider.addEventListener('input', () => applyCardWidth(sizeSlider.value));
+    sizeSlider.addEventListener('change', () => applyCardWidth(sizeSlider.value, true));
+    sizeSlider.addEventListener('dblclick', () => applyCardWidth(DEFAULT_CARD_WIDTH, true));
+    sizeIcon.addEventListener('dblclick', () => applyCardWidth(DEFAULT_CARD_WIDTH, true));
+    sizeValue.addEventListener('dblclick', () => applyCardWidth(DEFAULT_CARD_WIDTH, true));
+
+    const listMvBtn = document.createElement('button');
+    listMvBtn.id = 'fpv-list-mv-btn';
+    listMvBtn.type = 'button';
+    listMvBtn.title = t('list.openMvTitle');
+
+    sizeControl.append(sizeIcon, sizeSlider, sizeValue, listMvBtn);
+
+    function isListPage() {
+        if (effectiveRoom()) return false;
+        return LIST_PATH.test(location.pathname)
+            || Boolean(document.querySelector('#roomlist_root .RoomCardGrid'));
+    }
+
+    function updateList() {
+        const root = document.documentElement;
+        if (!root) return;
+        const list = isListPage();
+        if (list) {
+            if (!style?.isConnected) style = GM_addStyle(CSS);
+            applyCardWidth(cardWidth);
+            const topSection = document.querySelector('.top-section');
+            const filterControls = topSection?.querySelector('.advanced-search-button-container');
+            if (filterControls) {
+                if (sizeControl.nextElementSibling !== filterControls) {
+                    topSection.insertBefore(sizeControl, filterControls);
+                }
+            } else {
+                const container = topSection || document.querySelector('.DesktopHeaderContainer');
+                if (container && sizeControl.parentElement !== container) container.append(sizeControl);
+            }
+        } else {
+            sizeControl.remove();
+        }
+        const followed = list && FOLLOWED_ONLINE_PATH.test(location.pathname);
+        root.toggleAttribute('data-fpv-list', list);
+        root.toggleAttribute('data-fpv-followed', followed);
+        syncCardBadgesAndBars();
+        if (preview && (!list || isMultiViewOpen() || !preview.link.isConnected || !preview.link.matches(':hover')
+            || location.pathname.includes('/offline'))) stopPreview();
+    }
+
+    const hud = document.createElement('div');
+    hud.id = 'fpv-hud';
+    hud.addEventListener('mousedown', (event) => event.preventDefault());
+
+    function createSvgIcon(paths, viewBox = '0 0 16 16') {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', viewBox);
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.5');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        for (const d of paths) {
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', d);
+            svg.append(path);
+        }
+        return svg;
+    }
+
+    const AUDIO_MODES = ['stereo', 'mono', 'left', 'right'];
+
+    function sanitizeFilterObj(raw) {
+        const clamp = (val, min, max) => {
+            const num = Number(val);
+            return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.round(num))) : 100;
+        };
+        const rawAm = typeof raw?.am === 'string' ? raw.am.toLowerCase() : 'stereo';
+        return {
+            b: clamp(raw?.b, 50, 200),
+            c: clamp(raw?.c, 50, 200),
+            s: clamp(raw?.s, 0, 200),
+            am: AUDIO_MODES.includes(rawAm) ? rawAm : 'stereo',
+            comp: Boolean(raw?.comp),
+        };
+    }
+
+    function compactFilterForStorage(clean) {
+        const out = { b: clean.b, c: clean.c, s: clean.s };
+        if (clean.am !== 'stereo') out.am = clean.am;
+        if (clean.comp) out.comp = true;
+        return out;
+    }
+
+    function loadStoredObject(storageKey) {
+        const raw = GM_getValue(storageKey, {});
+        return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+    }
+
+    let roomFiltersCache = loadStoredObject(VIDEO_FILTERS_KEY);
+    let roomUidMapCache = loadStoredObject(ROOM_UID_MAP_KEY);
+    const pendingUidLookups = new Set();
+
+    function isDefaultFilter(filter) {
+        return filter.b === 100 && filter.c === 100 && filter.s === 100
+            && filter.am === 'stereo' && !filter.comp;
+    }
+
+    function getKnownRoomUid(roomName) {
+        const slug = roomName?.toLowerCase();
+        return slug ? roomUidMapCache[slug] || null : null;
+    }
+
+    function filterStorageKey(roomName) {
+        const slug = roomName?.toLowerCase();
+        if (!slug) return null;
+        const uid = roomUidMapCache[slug];
+        return uid ? `uid:${uid}` : slug;
+    }
+
+    function registerRoomUid(roomName, rawUid) {
+        const slug = roomName?.toLowerCase();
+        const uid = typeof rawUid === 'string' ? rawUid.trim().toUpperCase() : '';
+        if (!slug || !/^[A-Z0-9_-]{3,32}$/.test(uid)) return;
+
+        let mapChanged = false;
+        let filtersChanged = false;
+        const uidKey = `uid:${uid}`;
+
+        // Clean up any previous username mapped to this immutable broadcaster_uid
+        // (e.g. after a broadcaster renamed their account) and migrate legacy slug filters.
+        for (const [existingSlug, existingUid] of Object.entries(roomUidMapCache)) {
+            if (existingUid === uid && existingSlug !== slug) {
+                if (roomFiltersCache[existingSlug]) {
+                    if (!roomFiltersCache[uidKey]) roomFiltersCache[uidKey] = roomFiltersCache[existingSlug];
+                    delete roomFiltersCache[existingSlug];
+                    filtersChanged = true;
+                }
+                delete roomUidMapCache[existingSlug];
+                mapChanged = true;
+            }
+        }
+
+        if (roomFiltersCache[slug]) {
+            if (!roomFiltersCache[uidKey]) roomFiltersCache[uidKey] = roomFiltersCache[slug];
+            delete roomFiltersCache[slug];
+            filtersChanged = true;
+        }
+
+        if (roomUidMapCache[slug] !== uid) {
+            roomUidMapCache[slug] = uid;
+            const keys = Object.keys(roomUidMapCache);
+            if (keys.length > MAX_UID_CACHE_ENTRIES) {
+                for (let i = 0; i < keys.length - MAX_UID_CACHE_ENTRIES; i += 1) {
+                    delete roomUidMapCache[keys[i]];
+                }
+            }
+            mapChanged = true;
+        }
+
+        if (mapChanged) GM_setValue(ROOM_UID_MAP_KEY, { ...roomUidMapCache });
+        if (filtersChanged) GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
+        if (mapChanged || filtersChanged) refreshAllVideoFilters();
+    }
+
+    function tryExtractUidFromDossier(targetSlug) {
+        const slug = targetSlug?.toLowerCase();
+        if (!slug) return null;
+        for (const script of document.scripts) {
+            const text = script.textContent;
+            if (!text || !text.includes('initialRoomDossier')) continue;
+            const raw = /initialRoomDossier\s*=\s*"((?:\\.|[^"\\])*)"/.exec(text)?.[1];
+            if (!raw) break;
+            try {
+                const dossier = JSON.parse(JSON.parse(`"${raw}"`));
+                const dSlug = dossier?.broadcaster_username?.toLowerCase();
+                const dUid = String(dossier?.broadcaster_uid || dossier?.room_uid || '').trim().toUpperCase();
+                if (dSlug && dUid) {
+                    registerRoomUid(dSlug, dUid);
+                    if (dSlug === slug) return dUid;
+                }
+            } catch {}
+            break;
+        }
+        return roomUidMapCache[slug] || null;
+    }
+
+    function ensureRoomUid(roomName) {
+        const slug = roomName?.toLowerCase();
+        if (!slug || !/^\w+$/.test(slug) || NOT_ROOMS.includes(slug)) return;
+        if (roomUidMapCache[slug]) return;
+        if (tryExtractUidFromDossier(slug)) return;
+        if (slug === room && document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => ensureRoomUid(slug), { once: true });
+            return;
+        }
+        if (pendingUidLookups.has(slug)) return;
+        pendingUidLookups.add(slug);
+        fetch(`/api/chatvideocontext/${slug}/`, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                const uid = String(data?.broadcaster_uid || data?.room_uid || '').trim().toUpperCase();
+                if (uid) registerRoomUid(slug, uid);
+            })
+            .catch(() => {})
+            .finally(() => {
+                pendingUidLookups.delete(slug);
+            });
+    }
+
+    function getRoomFilter(roomName) {
+        const slug = roomName?.toLowerCase();
+        if (!slug) return { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+        const uid = roomUidMapCache[slug];
+        const raw = (uid && roomFiltersCache[`uid:${uid}`]) || roomFiltersCache[slug];
+        return raw ? sanitizeFilterObj(raw) : { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+    }
+
+    function formatFilterCss(filter) {
+        return filter.b === 100 && filter.c === 100 && filter.s === 100
+            ? 'none'
+            : `brightness(${filter.b}%) contrast(${filter.c}%) saturate(${filter.s}%)`;
+    }
+
+    // Web Audio API per-video audio filter graph (lazy-attached only when audio filter is active)
+    let sharedAudioCtx = null;
+    const audioGraphByVideo = new WeakMap();
+    const pendingAudioVideos = new Map(); // HTMLVideoElement -> roomName
+
+    function flushPendingAudioVideos() {
+        if (!sharedAudioCtx || sharedAudioCtx.state !== 'running' || pendingAudioVideos.size === 0) return;
+        const queued = [...pendingAudioVideos.entries()];
+        for (const [vid, rName] of queued) {
+            if (!vid.isConnected) {
+                pendingAudioVideos.delete(vid);
+                continue;
+            }
+            if (!vid.muted) {
+                pendingAudioVideos.delete(vid);
+                applyAudioFilter(vid, rName, { fromUserGesture: true });
+            }
+        }
+    }
+
+    function ensureAudioContext() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!sharedAudioCtx) {
+            try {
+                sharedAudioCtx = new AudioCtx();
+            } catch {
+                return null;
+            }
+        }
+        if (sharedAudioCtx.state === 'suspended') {
+            sharedAudioCtx.resume().then(() => flushPendingAudioVideos()).catch(() => {});
+        }
+        return sharedAudioCtx;
+    }
+
+    function createVideoAudioGraph(videoEl, ctx) {
+        try {
+            const source = ctx.createMediaElementSource(videoEl);
+            const monoNode = ctx.createGain();
+            monoNode.channelCount = 1;
+            monoNode.channelCountMode = 'explicit';
+            monoNode.channelInterpretation = 'speakers';
+
+            const splitter = ctx.createChannelSplitter(2);
+            const merger = ctx.createChannelMerger(2);
+
+            const compressor = ctx.createDynamicsCompressor();
+            compressor.threshold.value = -20;
+            compressor.knee.value = 16;
+            compressor.ratio.value = 6;
+            compressor.attack.value = 0.005;
+            compressor.release.value = 0.22;
+
+            const makeupGain = ctx.createGain();
+            makeupGain.gain.value = 1.65;
+
+            const graph = {
+                ctx,
+                source,
+                monoNode,
+                splitter,
+                merger,
+                compressor,
+                makeupGain,
+                mode: null,
+                comp: null,
+            };
+            audioGraphByVideo.set(videoEl, graph);
+            return graph;
+        } catch {
+            return null;
+        }
+    }
+
+    function applyAudioFilter(videoEl, roomName, { fromUserGesture = false } = {}) {
+        if (!videoEl) return;
+        const filter = getRoomFilter(roomName);
+        const mode = filter.am;
+        const comp = Boolean(filter.comp);
+        const needsProcessing = mode !== 'stereo' || comp;
+
+        let graph = audioGraphByVideo.get(videoEl);
+        if (!graph) {
+            if (!needsProcessing) {
+                pendingAudioVideos.delete(videoEl);
+                return;
+            }
+            if (videoEl.muted && !fromUserGesture) {
+                pendingAudioVideos.set(videoEl, roomName);
+                return;
+            }
+            const ctx = ensureAudioContext();
+            if (!ctx) return;
+            if (ctx.state !== 'running' && !fromUserGesture) {
+                pendingAudioVideos.set(videoEl, roomName);
+                return;
+            }
+            graph = createVideoAudioGraph(videoEl, ctx);
+            if (!graph) return;
+        } else if (needsProcessing) {
+            ensureAudioContext();
+        }
+
+        pendingAudioVideos.delete(videoEl);
+        if (graph.mode === mode && graph.comp === comp) return;
+
+        try { graph.source.disconnect(); } catch {}
+        try { graph.monoNode.disconnect(); } catch {}
+        try { graph.splitter.disconnect(); } catch {}
+        try { graph.merger.disconnect(); } catch {}
+        try { graph.compressor.disconnect(); } catch {}
+        try { graph.makeupGain.disconnect(); } catch {}
+
+        let tail = graph.source;
+        if (mode === 'mono') {
+            graph.source.connect(graph.monoNode);
+            tail = graph.monoNode;
+        } else if (mode === 'left' || mode === 'right') {
+            const ch = mode === 'left' ? 0 : 1;
+            graph.source.connect(graph.splitter);
+            graph.splitter.connect(graph.merger, ch, 0);
+            graph.splitter.connect(graph.merger, ch, 1);
+            tail = graph.merger;
+        }
+
+        if (comp) {
+            tail.connect(graph.compressor);
+            graph.compressor.connect(graph.makeupGain);
+            graph.makeupGain.connect(graph.ctx.destination);
+        } else {
+            tail.connect(graph.ctx.destination);
+        }
+
+        graph.mode = mode;
+        graph.comp = comp;
+    }
+
+    function applyVideoFilter(videoEl, roomName, opts = {}) {
+        if (!videoEl) return;
+        if (roomName) ensureRoomUid(roomName);
+        const filter = getRoomFilter(roomName);
+        const val = formatFilterCss(filter);
+        if (videoEl.style.getPropertyValue('filter') !== val
+            || videoEl.style.getPropertyPriority('filter') !== 'important') {
+            videoEl.style.setProperty('filter', val, 'important');
+        }
+        applyAudioFilter(videoEl, roomName, opts);
+    }
+
+    let isMultiViewOpen = () => false;
+    let getActiveMultiViewRoom = () => null;
+    let applyMultiViewFilters = () => {};
+
+    function getFilterTarget() {
+        const mvTarget = getActiveMultiViewRoom();
+        if (mvTarget) return mvTarget;
+        if (room) return { slug: room, label: roomDisplayName || room };
+        return null;
+    }
+
+    const filterBtn = document.createElement('button');
+    filterBtn.id = 'fpv-filter-btn';
+    filterBtn.className = 'fpv-hud-btn';
+    filterBtn.type = 'button';
+    filterBtn.title = t('filter.btnTitle');
+    filterBtn.append(createSvgIcon([
+        'M2 4h12', 'M5 2.5v3',
+        'M2 8h12', 'M11 6.5v3',
+        'M2 12h12', 'M7 10.5v3',
+    ]));
+
+    const filterPanel = document.createElement('div');
+    filterPanel.id = 'fpv-filter-panel';
+    filterPanel.hidden = true;
+
+    const filterHeader = document.createElement('div');
+    filterHeader.className = 'fpv-filter-header';
+    const filterTitle = document.createElement('span');
+    filterTitle.id = 'fpv-filter-title';
+    const filterReset = document.createElement('button');
+    filterReset.id = 'fpv-filter-reset';
+    filterReset.type = 'button';
+    filterReset.textContent = t('filter.reset');
+    filterHeader.append(filterTitle, filterReset);
+    filterPanel.append(filterHeader);
+
+    const filterControlsMap = {};
+    for (const [key, labelKey, min, max] of [
+        ['b', 'filter.brightness', 50, 200],
+        ['c', 'filter.contrast', 50, 200],
+        ['s', 'filter.saturation', 0, 200],
+    ]) {
+        const row = document.createElement('div');
+        row.className = 'fpv-filter-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'fpv-filter-label';
+        lbl.textContent = t(labelKey);
+        lbl.title = t('filter.dblClickReset');
+        const input = document.createElement('input');
+        input.className = 'fpv-filter-slider';
+        input.type = 'range';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = '5';
+        input.value = '100';
+        const val = document.createElement('span');
+        val.className = 'fpv-filter-val';
+        val.textContent = '100%';
+        val.title = t('filter.dblClickReset');
+
+        const onSliderChange = (persist) => {
+            const target = getFilterTarget();
+            if (!target) return;
+            const next = { ...getRoomFilter(target.slug), [key]: Number(input.value) };
+            setRoomFilter(target.slug, next, persist);
+        };
+        const onResetSingle = () => {
+            const target = getFilterTarget();
+            if (!target) return;
+            const next = { ...getRoomFilter(target.slug), [key]: 100 };
+            setRoomFilter(target.slug, next, true);
+        };
+        input.addEventListener('input', () => onSliderChange(false));
+        input.addEventListener('change', () => onSliderChange(true));
+        input.addEventListener('dblclick', onResetSingle);
+        lbl.addEventListener('dblclick', onResetSingle);
+        val.addEventListener('dblclick', onResetSingle);
+
+        row.append(lbl, input, val);
+        filterPanel.append(row);
+        filterControlsMap[key] = { input, val };
+    }
+
+    const audioSection = document.createElement('div');
+    audioSection.className = 'fpv-audio-section';
+
+    const audioModeRow = document.createElement('div');
+    audioModeRow.className = 'fpv-audio-row';
+    const audioSeg = document.createElement('div');
+    audioSeg.className = 'fpv-audio-seg';
+    const audioModeBtns = {};
+    for (const [modeKey, labelKey, titleKey] of [
+        ['stereo', 'filter.audio.stereo', 'filter.audio.stereoTitle'],
+        ['mono', 'filter.audio.mono', 'filter.audio.monoTitle'],
+        ['left', 'filter.audio.left', 'filter.audio.leftTitle'],
+        ['right', 'filter.audio.right', 'filter.audio.rightTitle'],
+    ]) {
+        const btn = document.createElement('button');
+        btn.className = 'fpv-audio-seg-btn';
+        btn.type = 'button';
+        btn.textContent = t(labelKey);
+        btn.title = t(titleKey);
+        btn.addEventListener('click', () => {
+            const target = getFilterTarget();
+            if (!target) return;
+            ensureAudioContext();
+            const next = { ...getRoomFilter(target.slug), am: modeKey };
+            setRoomFilter(target.slug, next, true, { fromUserGesture: true });
+        });
+        audioSeg.append(btn);
+        audioModeBtns[modeKey] = btn;
+    }
+    audioModeRow.append(audioSeg);
+
+    const audioCompBtn = document.createElement('button');
+    audioCompBtn.id = 'fpv-audio-comp-btn';
+    audioCompBtn.className = 'fpv-audio-comp-btn';
+    audioCompBtn.type = 'button';
+    audioCompBtn.title = t('filter.audio.compTitle');
+    const audioCompLabel = document.createElement('span');
+    audioCompLabel.textContent = t('filter.audio.compLabel');
+    const audioCompStateEl = document.createElement('span');
+    audioCompStateEl.className = 'fpv-audio-comp-state';
+    audioCompStateEl.textContent = t('filter.audio.off');
+    audioCompBtn.append(audioCompLabel, audioCompStateEl);
+    audioCompBtn.addEventListener('click', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        ensureAudioContext();
+        const current = getRoomFilter(target.slug);
+        setRoomFilter(target.slug, { ...current, comp: !current.comp }, true, { fromUserGesture: true });
+    });
+
+    audioSection.append(audioModeRow, audioCompBtn);
+    filterPanel.append(audioSection);
+
+    filterReset.addEventListener('click', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        setRoomFilter(target.slug, { b: 100, c: 100, s: 100, am: 'stereo', comp: false }, true, { fromUserGesture: true });
+    });
+
+    // JSON Backup Export / Import footer inside #fpv-filter-panel
+    const filterFooter = document.createElement('div');
+    filterFooter.className = 'fpv-filter-footer';
+    const backupMetaEl = document.createElement('span');
+    backupMetaEl.id = 'fpv-backup-meta';
+    const backupBtns = document.createElement('div');
+    backupBtns.className = 'fpv-filter-footer-btns';
+
+    const exportBtn = document.createElement('button');
+    exportBtn.id = 'fpv-backup-export';
+    exportBtn.className = 'fpv-backup-btn';
+    exportBtn.type = 'button';
+    exportBtn.textContent = t('backup.export');
+    exportBtn.title = t('backup.exportTitle');
+
+    const importBtn = document.createElement('button');
+    importBtn.id = 'fpv-backup-import';
+    importBtn.className = 'fpv-backup-btn';
+    importBtn.type = 'button';
+    importBtn.textContent = t('backup.import');
+    importBtn.title = t('backup.importTitle');
+
+    const importFileInput = document.createElement('input');
+    importFileInput.id = 'fpv-backup-file';
+    importFileInput.type = 'file';
+    importFileInput.accept = '.json,application/json';
+    importFileInput.hidden = true;
+
+    backupBtns.append(exportBtn, importBtn);
+    filterFooter.append(backupMetaEl, backupBtns, importFileInput);
+    filterPanel.append(filterFooter);
+
+    function parseAutoReplaceExcluded(raw) {
+        const set = new Set();
+        if (Array.isArray(raw)) {
+            for (const item of raw) {
+                const slug = String(item || '').trim().toLowerCase();
+                if (/^\w+$/.test(slug)) set.add(slug);
+            }
+        }
+        return set;
+    }
+
+    function buildSettingsBackupObject() {
+        return {
+            app: 'ChaturGrid',
+            schemaVersion: 1,
+            exportedAt: new Date().toISOString(),
+            cardWidth,
+            mvVolume: mvState.volume,
+            mvOnlyPublic: mvState.onlyPublic,
+            mvAutoReplace: mvState.autoReplace,
+            mvAutoReplaceExcluded: [...mvState.autoReplaceExcluded].sort(),
+            roomVideoFilters: { ...roomFiltersCache },
+            roomUidBySlug: { ...roomUidMapCache },
+        };
+    }
+
+    function applySettingsBackupObject(parsed) {
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { ok: false, reason: 'invalid' };
+        }
+        let importedUids = 0;
+        let importedFilters = 0;
+
+        if (parsed.roomUidBySlug && typeof parsed.roomUidBySlug === 'object' && !Array.isArray(parsed.roomUidBySlug)) {
+            for (const [rawSlug, rawUid] of Object.entries(parsed.roomUidBySlug)) {
+                const slug = String(rawSlug || '').toLowerCase();
+                const uid = String(rawUid || '').trim().toUpperCase();
+                if (/^\w+$/.test(slug) && /^[A-Z0-9_-]{3,32}$/.test(uid)) {
+                    roomUidMapCache[slug] = uid;
+                    importedUids += 1;
+                }
+            }
+            const uidKeys = Object.keys(roomUidMapCache);
+            if (uidKeys.length > MAX_UID_CACHE_ENTRIES) {
+                for (let i = 0; i < uidKeys.length - MAX_UID_CACHE_ENTRIES; i += 1) {
+                    delete roomUidMapCache[uidKeys[i]];
+                }
+            }
+            GM_setValue(ROOM_UID_MAP_KEY, { ...roomUidMapCache });
+        }
+
+        if (parsed.roomVideoFilters && typeof parsed.roomVideoFilters === 'object' && !Array.isArray(parsed.roomVideoFilters)) {
+            for (const [rawKey, rawVal] of Object.entries(parsed.roomVideoFilters)) {
+                const key = String(rawKey || '').trim();
+                const isUidKey = /^uid:[A-Z0-9_-]{3,32}$/i.test(key);
+                const normalizedKey = isUidKey
+                    ? `uid:${key.slice(4).toUpperCase()}`
+                    : (/^\w+$/.test(key) ? key.toLowerCase() : null);
+                if (!normalizedKey) continue;
+                const clean = sanitizeFilterObj(rawVal);
+                if (isDefaultFilter(clean)) continue;
+                const targetKey = !isUidKey && roomUidMapCache[normalizedKey]
+                    ? `uid:${roomUidMapCache[normalizedKey]}`
+                    : normalizedKey;
+                roomFiltersCache[targetKey] = compactFilterForStorage(clean);
+                importedFilters += 1;
+            }
+            GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
+        }
+
+        if (Number.isFinite(Number(parsed.cardWidth))) {
+            applyCardWidth(Number(parsed.cardWidth), true);
+        }
+        if (Number.isFinite(Number(parsed.mvVolume))) {
+            mvState.volume = Math.min(1, Math.max(0.05, Number(parsed.mvVolume)));
+            GM_setValue(MV_VOLUME_KEY, mvState.volume);
+        }
+        if (typeof parsed.mvOnlyPublic === 'boolean') {
+            mvState.onlyPublic = parsed.mvOnlyPublic;
+            GM_setValue(MV_ONLY_PUBLIC_KEY, mvState.onlyPublic);
+        }
+        if (typeof parsed.mvAutoReplace === 'boolean') {
+            mvState.autoReplace = parsed.mvAutoReplace;
+            GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
+        }
+        if (Array.isArray(parsed.mvAutoReplaceExcluded)) {
+            mvState.autoReplaceExcluded = parseAutoReplaceExcluded(parsed.mvAutoReplaceExcluded);
+            GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...mvState.autoReplaceExcluded].sort());
+        }
+
+        syncDrawerControlStates();
+        refreshAllVideoFilters();
+        if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+        return { ok: true, importedFilters, importedUids };
+    }
+
+    exportBtn.addEventListener('click', () => {
+        const backup = buildSettingsBackupObject();
+        const json = JSON.stringify(backup, null, 2);
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `chaturgrid-backup-${dateStamp}.json`;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        navigator.clipboard?.writeText(json).catch(() => {});
+        const fCount = Object.keys(backup.roomVideoFilters).length;
+        const uCount = Object.keys(backup.roomUidBySlug).length;
+        showToast(t('backup.exportedToast', { filters: fCount, uids: uCount }));
+    });
+
+    importBtn.addEventListener('click', () => {
+        importFileInput.value = '';
+        importFileInput.click();
+    });
+
+    importFileInput.addEventListener('change', async () => {
+        const file = importFileInput.files?.[0];
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            const res = applySettingsBackupObject(parsed);
+            if (!res.ok) {
+                showToast(t('backup.invalidToast'));
+                return;
+            }
+            showToast(t('backup.importedToast', { filters: res.importedFilters, uids: res.importedUids }));
+        } catch {
+            showToast(t('backup.readErrorToast'));
+        }
+    });
+
+    // Live Stream Quality Statistics (shared for Multi-View hover pills & single-room hotkey 'I')
+    const fpsTrackerByVideo = new WeakMap();
+    let singleRoomStatsOpen = false;
+    const statsOsd = document.createElement('div');
+    statsOsd.id = 'fpv-stats-osd';
+    statsOsd.hidden = true;
+
+    function getBufferedAheadSec(video) {
+        try {
+            const ct = video.currentTime;
+            for (let i = 0; i < video.buffered.length; i += 1) {
+                const start = video.buffered.start(i);
+                const end = video.buffered.end(i);
+                if (ct >= start - 0.5 && ct <= end + 0.5) {
+                    return Math.max(0, end - ct);
+                }
+            }
+        } catch {}
+        return null;
+    }
+
+    function collectVideoStats(video, hls = null) {
+        if (!video || !video.videoWidth || !video.videoHeight) return null;
+        const now = performance.now();
+        const w = video.videoWidth;
+        const h = video.videoHeight;
+        const shortSide = Math.min(w, h);
+        const q = video.getVideoPlaybackQuality?.();
+        const totalFrames = Number.isFinite(q?.totalVideoFrames) ? q.totalVideoFrames : null;
+        const droppedFrames = Number.isFinite(q?.droppedVideoFrames) ? q.droppedVideoFrames : null;
+
+        let fps = null;
+        const hlsLevel = hls && hls.currentLevel >= 0 ? hls.levels?.[hls.currentLevel] : null;
+        if (Number.isFinite(hlsLevel?.frameRate) && hlsLevel.frameRate > 0) {
+            fps = Math.round(hlsLevel.frameRate);
+        } else if (totalFrames !== null) {
+            const prev = fpsTrackerByVideo.get(video);
+            if (prev && totalFrames >= prev.frames && now - prev.ts >= 400) {
+                const measured = ((totalFrames - prev.frames) * 1000) / (now - prev.ts);
+                fps = Math.round(measured);
+                fpsTrackerByVideo.set(video, { frames: totalFrames, ts: now, fps });
+            } else if (prev) {
+                fps = prev.fps;
+            } else {
+                fpsTrackerByVideo.set(video, { frames: totalFrames, ts: now, fps: null });
+            }
+        }
+
+        const bitrateMbps = Number.isFinite(hlsLevel?.bitrate) && hlsLevel.bitrate > 0
+            ? (hlsLevel.bitrate / 1e6).toFixed(1)
+            : null;
+        const bufferSec = getBufferedAheadSec(video);
+        const dropPct = totalFrames && totalFrames > 0 && droppedFrames !== null
+            ? ((droppedFrames / totalFrames) * 100).toFixed(1)
+            : null;
+
+        const resFps = `${shortSide}p${fps && fps > 0 ? fps : ''}`;
+        const compactParts = [resFps];
+        if (droppedFrames !== null) compactParts.push(t('stats.drops', { count: droppedFrames }));
+
+        const detailParts = [`${w}×${h}${fps ? ` @ ${fps} fps` : ''}`];
+        if (bitrateMbps) detailParts.push(t('stats.bitrate', { mbps: bitrateMbps }));
+        if (bufferSec !== null) detailParts.push(t('stats.buffer', { sec: bufferSec.toFixed(1) }));
+        if (droppedFrames !== null) {
+            detailParts.push(t('stats.dropsDetail', {
+                dropped: droppedFrames,
+                total: totalFrames ? ` / ${totalFrames} (${dropPct}%)` : '',
+            }));
+        }
+
+        return {
+            shortSide,
+            w,
+            h,
+            fps,
+            bitrateMbps,
+            bufferSec,
+            droppedFrames,
+            totalFrames,
+            dropPct,
+            compactText: compactParts.join(' · '),
+            detailText: detailParts.join(' · '),
+            warn: Boolean(droppedFrames && totalFrames && (droppedFrames / totalFrames) > 0.03),
+        };
+    }
+
+    function updateSingleRoomStatsOsd() {
+        if (!singleRoomStatsOpen || !room || mvState.open || !document.body) {
+            statsOsd.hidden = true;
+            return;
+        }
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!statsOsd.isConnected) document.body.append(statsOsd);
+        statsOsd.hidden = false;
+        const vid = live?.video || document.querySelector('#chat-player video, video#chat-player');
+        const stats = collectVideoStats(vid, null);
+        const name = roomDisplayName || room;
+        if (!stats) {
+            statsOsd.textContent = `${name}\n${t('stats.noStream')}`;
+            return;
+        }
+        const line1 = `${name} · ${stats.w}×${stats.h}${stats.fps ? ` @ ${stats.fps} fps` : ''}`;
+        const line2Parts = [];
+        if (stats.bufferSec !== null) line2Parts.push(t('stats.buffer', { sec: stats.bufferSec.toFixed(1) }));
+        if (stats.droppedFrames !== null) {
+            line2Parts.push(t('stats.dropsDetail', {
+                dropped: stats.droppedFrames,
+                total: stats.dropPct !== null ? ` (${stats.dropPct}%)` : '',
+            }));
+        }
+        statsOsd.textContent = `${line1}\n${line2Parts.join(' · ') || t('stats.active')}`;
+    }
+
+    function syncFilterUi() {
+        const target = getFilterTarget();
+        const current = target ? getRoomFilter(target.slug) : { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+        const active = Boolean(target && !isDefaultFilter(current));
+        filterBtn.toggleAttribute('data-active', active);
+        filterBtn.hidden = !target;
+        if (!target && !filterPanel.hidden) {
+            filterPanel.hidden = true;
+        }
+        if (target) {
+            ensureRoomUid(target.slug);
+            const uid = getKnownRoomUid(target.slug);
+            filterTitle.textContent = t('filter.title', { label: target.label });
+            filterTitle.title = uid
+                ? t('filter.uidResolved', { uid })
+                : t('filter.uidPending');
+            for (const key of ['b', 'c', 's']) {
+                filterControlsMap[key].input.value = String(current[key]);
+                filterControlsMap[key].val.textContent = `${current[key]}%`;
+            }
+            for (const modeKey of AUDIO_MODES) {
+                audioModeBtns[modeKey].toggleAttribute('data-active', current.am === modeKey);
+            }
+            audioCompBtn.toggleAttribute('data-on', current.comp);
+            audioCompStateEl.textContent = current.comp ? t('filter.audio.on') : t('filter.audio.off');
+        }
+        const presetCount = Object.keys(roomFiltersCache).length;
+        backupMetaEl.textContent = presetCount === 1
+            ? t('filter.presetSingle')
+            : t('filter.presetPlural', { count: presetCount });
+        hud.toggleAttribute('data-open', !filterPanel.hidden);
+    }
+
+    function refreshAllVideoFilters(opts = {}) {
+        const singleVideo = shown?.video || live?.video;
+        if (singleVideo && room) applyVideoFilter(singleVideo, room, opts);
+        applyMultiViewFilters(opts);
+        syncFilterUi();
+    }
+
+    function setRoomFilter(roomName, rawFilter, persist = false, opts = {}) {
+        const slug = roomName?.toLowerCase();
+        if (!slug) return;
+        ensureRoomUid(slug);
+        const storeKey = filterStorageKey(slug);
+        const clean = sanitizeFilterObj(rawFilter);
+        if (isDefaultFilter(clean)) {
+            delete roomFiltersCache[storeKey];
+            delete roomFiltersCache[slug];
+        } else {
+            roomFiltersCache[storeKey] = compactFilterForStorage(clean);
+            if (storeKey !== slug) delete roomFiltersCache[slug];
+        }
+        if (persist) {
+            GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
+        }
+        refreshAllVideoFilters(opts);
+    }
+
+    if (typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(VIDEO_FILTERS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            roomFiltersCache = newVal && typeof newVal === 'object' && !Array.isArray(newVal) ? { ...newVal } : {};
+            refreshAllVideoFilters();
+        });
+        GM_addValueChangeListener(ROOM_UID_MAP_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            roomUidMapCache = newVal && typeof newVal === 'object' && !Array.isArray(newVal) ? { ...newVal } : {};
+            refreshAllVideoFilters();
+        });
+    }
+
+    filterBtn.addEventListener('click', () => {
+        if (!getFilterTarget()) return;
+        filterPanel.hidden = !filterPanel.hidden;
+        syncFilterUi();
+    });
+
+    const sendMvBtn = document.createElement('button');
+    sendMvBtn.id = 'fpv-send-mv-btn';
+    sendMvBtn.className = 'fpv-hud-btn';
+    sendMvBtn.type = 'button';
+
+    const openMvBtn = document.createElement('button');
+    openMvBtn.id = 'fpv-open-mv-btn';
+    openMvBtn.className = 'fpv-hud-btn';
+    openMvBtn.type = 'button';
+    openMvBtn.title = t('hud.openMvTitle');
+    openMvBtn.append(createSvgIcon([
+        'M2 2.5h5v4.5H2z', 'M9 2.5h5v4.5H9z',
+        'M2 9h5v4.5H2z', 'M9 9h5v4.5H9z',
+    ]));
+
+    const mvLayoutBtn = document.createElement('button');
+    mvLayoutBtn.id = 'fpv-mv-layout-btn';
+    mvLayoutBtn.className = 'fpv-hud-btn';
+    mvLayoutBtn.type = 'button';
+
+    const mvDrawerBtn = document.createElement('button');
+    mvDrawerBtn.id = 'fpv-mv-drawer-btn';
+    mvDrawerBtn.className = 'fpv-hud-btn';
+    mvDrawerBtn.type = 'button';
+
+    const mvCloseBtn = document.createElement('button');
+    mvCloseBtn.id = 'fpv-mv-close-btn';
+    mvCloseBtn.className = 'fpv-hud-btn';
+    mvCloseBtn.type = 'button';
+    mvCloseBtn.title = t('hud.closeMvTitle');
+    mvCloseBtn.textContent = t('hud.closeMv');
+
+    const toggle = document.createElement('button');
+    toggle.id = 'full-page-video-toggle';
+    toggle.className = 'fpv-hud-btn';
+    toggle.type = 'button';
+    toggle.title = t('hud.fullPageToggle');
+    const toggleExpandIcon = createSvgIcon([
+        'M2.5 6V2.5H6',
+        'M10 2.5h3.5V6',
+        'M13.5 10v3.5H10',
+        'M6 13.5H2.5V10',
+    ]);
+    const toggleCollapseIcon = createSvgIcon([
+        'M6 2.5V6H2.5',
+        'M10 2.5V6h3.5',
+        'M13.5 10H10v3.5',
+        'M2.5 10H6v3.5',
+    ]);
+    toggleCollapseIcon.style.display = 'none';
+    toggle.append(toggleExpandIcon, toggleCollapseIcon);
+    toggle.hidden = true;
+    toggle.addEventListener('click', () => {
+        if (mvState.open) {
+            closeMultiView();
+            return;
+        }
+        enabled = !enabled;
+        update();
+    });
+
+    hud.append(sendMvBtn, openMvBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, mvCloseBtn, toggle);
+
+    // =========================================================================
+    // Multi-View (up to 3x3 / 1+8 / Solo) & Cross-Tab Room Sending
+    // =========================================================================
+    const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const mvChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('fpv_multiview_bus') : null;
+    const seenBusIds = new Set();
+    const remoteOpenTabs = new Map(); // tabId -> { slug, label, icon, ts }
+
+    let pausedForMultiView = false;
+    let pausedUnderlying = null;
+    let mvOriginRoom = null;
+    let mvReturnUrl = null;
+    let pendingMvHistoryPush = false;
+    let mvPushedHistory = false;
+    let suppressMvUrlSync = false;
+    let isUpdatingMvUrl = false;
+    let mvUrlBootChecked = false;
+    let hoveredCardThumb = null;
+    let lastAnnouncedSignature = '';
+    let followedFetchController = null;
+    let statusProbeController = null;
+    let lastDrawerRefreshAt = -Infinity;
+    let lastFollowedFetchAt = -Infinity;
+    let followedRoomsCache = [];
+    const recentlyReplacedOut = new Map(); // slug -> timestamp
+    let toastTimer = null;
+
+    const mvState = {
+        open: false,
+        layout: 'grid', // 'grid' (2x2 / 3x2 / 3x3) | 'focus' (1+N) | 'solo' (single full-page tile)
+        drawerOpen: false,
+        drawerBeforeSolo: null,
+        onlyPublic: Boolean(GM_getValue(MV_ONLY_PUBLIC_KEY, false)),
+        autoReplace: Boolean(GM_getValue(MV_AUTO_REPLACE_KEY, false)),
+        autoReplaceExcluded: parseAutoReplaceExcluded(GM_getValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [])),
+        searchQuery: '',
+        activeSlug: null,
+        focusedSlug: null,
+        audioSlug: null,
+        volume: Math.min(1, Math.max(0.05, Number(GM_getValue(MV_VOLUME_KEY, 1)) || 1)),
+        tiles: [],
+    };
+    let soloIdleTimer = null;
+
+    isMultiViewOpen = () => mvState.open;
+    getActiveMultiViewRoom = () => {
+        if (!mvState.open || !mvState.tiles.length) return null;
+        const tile = mvState.tiles.find((t) => t.slug === mvState.activeSlug) || mvState.tiles[0];
+        return tile ? { slug: tile.slug, label: tile.label } : null;
+    };
+    applyMultiViewFilters = (opts = {}) => {
+        for (const tile of mvState.tiles) {
+            const tileOpts = opts.fromUserGesture && tile.slug === mvState.activeSlug
+                ? { fromUserGesture: true }
+                : {};
+            applyVideoFilter(tile.video, tile.slug, tileOpts);
+        }
+    };
+
+    listMvBtn.append(
+        createSvgIcon(['M2 2.5h5v4.5H2z', 'M9 2.5h5v4.5H9z', 'M2 9h5v4.5H2z', 'M9 9h5v4.5H9z']),
+        document.createTextNode(t('list.mvLabel'))
+    );
+
+    const toastEl = document.createElement('div');
+    toastEl.id = 'fpv-toast';
+    toastEl.hidden = true;
+
+    function showToast(text, durationMs = 2200) {
+        if (!document.body) return;
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!toastEl.isConnected) document.body.append(toastEl);
+        toastEl.textContent = text;
+        toastEl.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            toastEl.hidden = true;
+        }, durationMs);
+    }
+
+    function stripMvParamsFromUrl(href) {
+        try {
+            const url = new URL(href, location.origin);
+            url.searchParams.delete('mv');
+            url.searchParams.delete('mvf');
+            url.searchParams.delete('mvl');
+            url.searchParams.delete('mvd');
+            return url.pathname + url.search + url.hash;
+        } catch {
+            return '/followed-cams/';
+        }
+    }
+
+    function parseMultiViewFromUrl() {
+        const params = new URLSearchParams(location.search);
+        let rawMv = params.has('mv') ? params.get('mv') : null;
+        let rawFocus = params.get('mvf') || '';
+        let rawLayout = params.get('mvl') || '';
+        let rawDrawer = params.has('mvd') ? params.get('mvd') : null;
+
+        if (rawMv === null && location.hash.length > 1) {
+            const hashParams = new URLSearchParams(location.hash.slice(1));
+            if (hashParams.has('mv')) {
+                rawMv = hashParams.get('mv');
+                rawFocus = hashParams.get('mvf') || rawFocus;
+                rawLayout = hashParams.get('mvl') || rawLayout;
+                if (rawDrawer === null && hashParams.has('mvd')) rawDrawer = hashParams.get('mvd');
+            }
+        }
+        if (rawMv === null) return null;
+
+        const rooms = [];
+        const seen = new Set();
+        const trimmed = rawMv.trim();
+        if (trimmed && trimmed !== '1') {
+            for (const token of trimmed.split(/[,;|+\s]+/)) {
+                const parsed = parseRoomInput(token);
+                if (parsed && !seen.has(parsed.slug) && rooms.length < MAX_MV_TILES) {
+                    seen.add(parsed.slug);
+                    rooms.push(parsed);
+                }
+            }
+        }
+        const focusParsed = parseRoomInput(rawFocus);
+        const focusedSlug = focusParsed && seen.has(focusParsed.slug) ? focusParsed.slug : null;
+        const rawLayoutLower = rawLayout.trim().toLowerCase();
+        let layout = 'grid';
+        if (rooms.length >= 2) {
+            if (rawLayoutLower === 'solo') layout = 'solo';
+            else if (focusedSlug || rawLayoutLower === 'focus') layout = 'focus';
+        }
+        let drawerOpen = null;
+        if (rawDrawer !== null) {
+            const d = rawDrawer.trim().toLowerCase();
+            drawerOpen = d === '1' || d === 'true' || d === 'open';
+        }
+        return { rooms, layout, focusedSlug, drawerOpen };
+    }
+
+    function buildMultiViewUrl() {
+        const drawerPart = `mvd=${mvState.drawerOpen ? '1' : '0'}`;
+        if (!mvState.tiles.length) return `/followed-cams/?mv&${drawerPart}`;
+        const names = mvState.tiles.map((t) => t.label || t.slug).join(',');
+        const focusTile = (mvState.layout === 'focus' || mvState.layout === 'solo') && mvState.tiles.length >= 2
+            ? mvState.tiles.find((t) => t.slug === mvState.focusedSlug)
+            : null;
+        const focusSuffix = focusTile ? `&mvf=${focusTile.label || focusTile.slug}` : '';
+        const layoutSuffix = mvState.layout === 'solo' && mvState.tiles.length >= 2 ? '&mvl=solo' : '';
+        return `/followed-cams/?mv=${names}${focusSuffix}${layoutSuffix}&${drawerPart}`;
+    }
+
+    function syncMultiViewUrl() {
+        if (!mvState.open || suppressMvUrlSync) return;
+        const desired = buildMultiViewUrl();
+        const current = location.pathname + location.search;
+        const shouldPush = pendingMvHistoryPush;
+        pendingMvHistoryPush = false;
+        if (current === desired && !shouldPush) return;
+        isUpdatingMvUrl = true;
+        try {
+            if (shouldPush) {
+                history.pushState({ fpvMv: true }, '', desired);
+                mvPushedHistory = true;
+            } else {
+                history.replaceState({ fpvMv: true }, '', desired);
+            }
+        } catch {} finally {
+            isUpdatingMvUrl = false;
+        }
+    }
+
+    function tryBootMultiViewFromUrl() {
+        if (mvUrlBootChecked || !document.body) return;
+        mvUrlBootChecked = true;
+        const spec = parseMultiViewFromUrl();
+        if (!spec) return;
+        openMultiView(spec.rooms, {
+            fromUrl: true,
+            layout: spec.layout,
+            focusedSlug: spec.focusedSlug,
+            drawerOpen: spec.drawerOpen,
+        });
+    }
+
+    function parseRoomInput(raw) {
+        if (!raw) return null;
+        const trimmed = String(raw).trim();
+        if (!trimmed) return null;
+        if (/^\w+$/.test(trimmed)) {
+            const slug = trimmed.toLowerCase();
+            return NOT_ROOMS.includes(slug) ? null : { slug, label: trimmed };
+        }
+        try {
+            const url = new URL(trimmed, location.origin);
+            const match = ROOM_PATH.exec(url.pathname)?.[1];
+            if (match && !NOT_ROOMS.includes(match.toLowerCase())) {
+                return { slug: match.toLowerCase(), label: match };
+            }
+        } catch {}
+        return null;
+    }
+
+    function loadPendingQueue() {
+        const raw = GM_getValue(MV_QUEUE_KEY, []);
+        if (!Array.isArray(raw)) return [];
+        return raw
+            .filter((item) => item && typeof item.slug === 'string' && /^\w+$/.test(item.slug))
+            .slice(0, MAX_MV_TILES)
+            .map((item) => ({ slug: item.slug.toLowerCase(), label: item.label || item.slug }));
+    }
+
+    function savePendingQueue(list) {
+        const clean = list.slice(0, MAX_MV_TILES);
+        GM_setValue(MV_QUEUE_KEY, clean);
+        emitBus('queue-updated', { queue: clean });
+        syncCardBadgesAndBars();
+    }
+
+    function getRemoteHost() {
+        const host = GM_getValue(MV_HOST_KEY, null);
+        if (!host || typeof host !== 'object' || !host.tabId || host.tabId === TAB_ID) return null;
+        if (Date.now() - Number(host.ts || 0) > MV_HOST_TTL_MS) return null;
+        return host;
+    }
+
+    function publishHostState() {
+        if (!mvState.open) return;
+        const payload = {
+            tabId: TAB_ID,
+            ts: Date.now(),
+            rooms: mvState.tiles.map((t) => ({ slug: t.slug, label: t.label })),
+        };
+        GM_setValue(MV_HOST_KEY, payload);
+        emitBus('host-heartbeat', payload);
+    }
+
+    function clearHostStateIfOwned() {
+        const host = GM_getValue(MV_HOST_KEY, null);
+        if (host?.tabId === TAB_ID) {
+            GM_setValue(MV_HOST_KEY, null);
+            emitBus('host-closed', { tabId: TAB_ID });
+        }
+    }
+
+    function emitBus(type, payload = {}) {
+        const msg = {
+            ...payload,
+            type,
+            sender: TAB_ID,
+            id: `${TAB_ID}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
+        };
+        seenBusIds.add(msg.id);
+        if (seenBusIds.size > 80) {
+            const first = seenBusIds.values().next().value;
+            seenBusIds.delete(first);
+        }
+        try { mvChannel?.postMessage(msg); } catch {}
+        try { GM_setValue(MV_BUS_KEY, msg); } catch {}
+    }
+
+    function announceThisRoomTab(force = false) {
+        if (!room) {
+            if (lastAnnouncedSignature) {
+                lastAnnouncedSignature = '';
+                emitBus('tab-leave', {});
+            }
+            return;
+        }
+        const label = roomDisplayName || room;
+        const icon = getRoomStatusIcon();
+        const sig = `${room}|${label}|${icon}`;
+        if (!force && sig === lastAnnouncedSignature) return;
+        lastAnnouncedSignature = sig;
+        emitBus('tab-status', { slug: room, label, icon });
+    }
+
+    function handleTabPageHide() {
+        clearHostStateIfOwned();
+        if (room || lastAnnouncedSignature) {
+            emitBus('tab-leave', {});
+        }
+    }
+
+    function handleBusMessage(msg) {
+        if (!msg || typeof msg !== 'object' || !msg.id || msg.sender === TAB_ID) return;
+        if (seenBusIds.has(msg.id)) return;
+        seenBusIds.add(msg.id);
+
+        if (msg.type === 'discover-tabs') {
+            if (room) announceThisRoomTab(true);
+            return;
+        }
+        if (msg.type === 'tab-status' && msg.slug && /^\w+$/.test(msg.slug)) {
+            remoteOpenTabs.set(msg.sender, {
+                slug: msg.slug.toLowerCase(),
+                label: msg.label || msg.slug,
+                icon: msg.icon || '🟢',
+                ts: Date.now(),
+            });
+            if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+            return;
+        }
+        if (msg.type === 'tab-leave') {
+            if (remoteOpenTabs.delete(msg.sender) && mvState.open && mvState.drawerOpen) {
+                scheduleMvDrawerRender();
+            }
+            return;
+        }
+        if (msg.type === 'host-heartbeat' || msg.type === 'host-closed' || msg.type === 'queue-updated') {
+            syncCardBadgesAndBars();
+            syncHudButtons();
+            return;
+        }
+        if (msg.type === 'add-room' && mvState.open && (!msg.targetTabId || msg.targetTabId === TAB_ID)) {
+            const parsed = parseRoomInput(msg.label || msg.slug);
+            if (!parsed) return;
+            if (mvState.tiles.some((t) => t.slug === parsed.slug)) {
+                emitBus('add-ack', { toTabId: msg.sender, status: 'exists', label: parsed.label, count: mvState.tiles.length });
+                return;
+            }
+            if (mvState.tiles.length >= MAX_MV_TILES) {
+                emitBus('add-ack', { toTabId: msg.sender, status: 'full', label: parsed.label, count: mvState.tiles.length });
+                return;
+            }
+            addMultiViewTile(parsed.slug, parsed.label);
+            emitBus('add-ack', { toTabId: msg.sender, status: 'added', label: parsed.label, count: mvState.tiles.length });
+            return;
+        }
+        if (msg.type === 'remove-room' && mvState.open && (!msg.targetTabId || msg.targetTabId === TAB_ID)) {
+            const slug = String(msg.slug || '').toLowerCase();
+            if (mvState.tiles.some((t) => t.slug === slug)) {
+                removeMultiViewTile(slug);
+                emitBus('add-ack', { toTabId: msg.sender, status: 'removed', label: msg.label || slug, count: mvState.tiles.length });
+            }
+            return;
+        }
+        if (msg.type === 'add-ack' && msg.toTabId === TAB_ID) {
+            if (msg.status === 'added') showToast(t('toast.sentToMv', { label: msg.label, count: msg.count, max: MAX_MV_TILES }));
+            else if (msg.status === 'removed') showToast(t('toast.removedFromMv', { count: msg.count, max: MAX_MV_TILES }));
+            else if (msg.status === 'exists') showToast(t('toast.alreadyInMv', { label: msg.label }));
+            else if (msg.status === 'full') showToast(t('toast.mvFull', { max: MAX_MV_TILES }));
+            syncCardBadgesAndBars();
+            syncHudButtons();
+        }
+    }
+
+    mvChannel?.addEventListener('message', (event) => handleBusMessage(event.data));
+    if (typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(MV_BUS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (remote && newVal) handleBusMessage(newVal);
+        });
+        GM_addValueChangeListener(MV_HOST_KEY, (_name, _oldVal, _newVal, remote) => {
+            if (remote) {
+                syncCardBadgesAndBars();
+                syncHudButtons();
+            }
+        });
+        GM_addValueChangeListener(MV_QUEUE_KEY, (_name, _oldVal, _newVal, remote) => {
+            if (remote) {
+                syncCardBadgesAndBars();
+                syncHudButtons();
+            }
+        });
+        GM_addValueChangeListener(MV_ONLY_PUBLIC_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            mvState.onlyPublic = Boolean(newVal);
+            syncDrawerControlStates();
+            if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+        });
+        GM_addValueChangeListener(MV_AUTO_REPLACE_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            mvState.autoReplace = Boolean(newVal);
+            syncDrawerControlStates();
+        });
+        GM_addValueChangeListener(MV_AUTO_REPLACE_EXCLUDE_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            mvState.autoReplaceExcluded = parseAutoReplaceExcluded(newVal);
+            syncDrawerControlStates();
+            if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+        });
+    }
+
+    function isAutoReplaceExcluded(slug) {
+        const clean = slug?.toLowerCase();
+        return Boolean(clean && mvState.autoReplaceExcluded.has(clean));
+    }
+
+    function toggleAutoReplaceExcluded(slug, label) {
+        const clean = slug?.toLowerCase();
+        if (!clean || !/^\w+$/.test(clean)) return;
+        const excludedNow = !mvState.autoReplaceExcluded.has(clean);
+        if (excludedNow) mvState.autoReplaceExcluded.add(clean);
+        else mvState.autoReplaceExcluded.delete(clean);
+        GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...mvState.autoReplaceExcluded].sort());
+        syncDrawerControlStates();
+        if (mvState.open && mvState.drawerOpen) renderMvDrawerList();
+        showToast(excludedNow
+            ? t('toast.arExcluded', { label: label || clean })
+            : t('toast.arIncluded', { label: label || clean }));
+    }
+
+    function sendOrQueueRoom(slug, label, { allowToggleOff = true } = {}) {
+        const cleanSlug = slug?.toLowerCase();
+        if (!cleanSlug || !/^\w+$/.test(cleanSlug) || NOT_ROOMS.includes(cleanSlug)) return;
+        const cleanLabel = label || cleanSlug;
+
+        if (mvState.open) {
+            if (mvState.tiles.some((t) => t.slug === cleanSlug)) {
+                if (allowToggleOff) removeMultiViewTile(cleanSlug);
+            } else {
+                addMultiViewTile(cleanSlug, cleanLabel);
+            }
+            return;
+        }
+
+        const remoteHost = getRemoteHost();
+        if (remoteHost) {
+            const inRemote = Array.isArray(remoteHost.rooms) && remoteHost.rooms.some((r) => r.slug === cleanSlug);
+            if (inRemote && allowToggleOff) {
+                emitBus('remove-room', { targetTabId: remoteHost.tabId, slug: cleanSlug, label: cleanLabel });
+            } else {
+                emitBus('add-room', { targetTabId: remoteHost.tabId, slug: cleanSlug, label: cleanLabel });
+            }
+            return;
+        }
+
+        const queue = loadPendingQueue();
+        const existingIdx = queue.findIndex((item) => item.slug === cleanSlug);
+        if (existingIdx !== -1) {
+            if (allowToggleOff) {
+                queue.splice(existingIdx, 1);
+                savePendingQueue(queue);
+                showToast(t('toast.removedFromQueue', { label: cleanLabel }));
+            } else {
+                showToast(t('toast.alreadyQueued', { label: cleanLabel, count: queue.length, max: MAX_MV_TILES }));
+            }
+            return;
+        }
+        if (queue.length >= MAX_MV_TILES) {
+            showToast(t('toast.queueFull', { max: MAX_MV_TILES }));
+            return;
+        }
+        queue.push({ slug: cleanSlug, label: cleanLabel });
+        savePendingQueue(queue);
+    }
+
+    // Floating hover button on RoomCards (works on every page without mutating React's DOM)
+    const cardMvFloatBtn = document.createElement('button');
+    cardMvFloatBtn.id = 'fpv-card-mv-float';
+    cardMvFloatBtn.type = 'button';
+    cardMvFloatBtn.hidden = true;
+    cardMvFloatBtn.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+    });
+    cardMvFloatBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const slug = hoveredCardThumb?.dataset.room?.toLowerCase();
+        const rawLabel = hoveredCardThumb?.dataset.room;
+        if (!slug) return;
+        sendOrQueueRoom(slug, rawLabel, { allowToggleOff: true });
+        if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
+    });
+
+    function getRoomSelectionStatus(slug) {
+        const clean = slug?.toLowerCase();
+        if (!clean) return { active: false, badge: null, remote: false };
+        const host = getRemoteHost();
+        if (host && Array.isArray(host.rooms)) {
+            const idx = host.rooms.findIndex((r) => r.slug === clean);
+            return {
+                active: idx !== -1,
+                badge: idx !== -1 ? t('card.badgeLive', { index: idx + 1 }) : null,
+                remote: true,
+            };
+        }
+        const queue = loadPendingQueue();
+        const idx = queue.findIndex((r) => r.slug === clean);
+        return {
+            active: idx !== -1,
+            badge: idx !== -1 ? t('card.badgeQueued', { index: idx + 1 }) : null,
+            remote: false,
+        };
+    }
+
+    function positionCardMvButton(thumb) {
+        if (!thumb || !thumb.isConnected || isMultiViewOpen() || location.pathname.includes('/offline')) {
+            hideCardMvButton();
+            return;
+        }
+        const slug = thumb.dataset.room;
+        if (!slug || !/^\w+$/.test(slug)) return;
+        const rect = thumb.getBoundingClientRect();
+        if (rect.width < 80 || rect.height < 50 || rect.bottom < 0 || rect.top > window.innerHeight) {
+            hideCardMvButton();
+            return;
+        }
+        hoveredCardThumb = thumb;
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!cardMvFloatBtn.isConnected && document.body) document.body.append(cardMvFloatBtn);
+
+        const state = getRoomSelectionStatus(slug);
+        cardMvFloatBtn.toggleAttribute('data-active', state.active);
+        if (state.remote) {
+            cardMvFloatBtn.textContent = state.active ? t('card.inRemote') : t('card.sendRemote');
+            cardMvFloatBtn.title = state.active
+                ? t('card.removeRemoteTitle')
+                : t('card.sendRemoteTitle');
+        } else {
+            cardMvFloatBtn.textContent = state.active ? t('card.selected') : t('card.select');
+            cardMvFloatBtn.title = state.active
+                ? t('card.removeQueueTitle')
+                : t('card.addQueueTitle');
+        }
+        cardMvFloatBtn.hidden = false;
+        const btnWidth = cardMvFloatBtn.offsetWidth || 88;
+        cardMvFloatBtn.style.top = `${Math.max(4, Math.round(rect.top + 6))}px`;
+        cardMvFloatBtn.style.left = `${Math.max(4, Math.round(rect.right - btnWidth - 6))}px`;
+    }
+
+    function hideCardMvButton() {
+        hoveredCardThumb = null;
+        cardMvFloatBtn.hidden = true;
+    }
+
+    // Bottom-right pending queue bar when collecting cams before launching Multi-View
+    const queueBar = document.createElement('div');
+    queueBar.id = 'fpv-mv-queue-bar';
+    queueBar.hidden = true;
+    const queueBarText = document.createElement('span');
+    queueBarText.id = 'fpv-mv-queue-text';
+    const queueOpenBtn = document.createElement('button');
+    queueOpenBtn.className = 'fpv-mv-qbtn';
+    queueOpenBtn.type = 'button';
+    queueOpenBtn.dataset.primary = '';
+    queueOpenBtn.textContent = t('queue.openHere');
+    queueOpenBtn.addEventListener('click', () => {
+        const queued = loadPendingQueue();
+        savePendingQueue([]);
+        openMultiView(queued);
+    });
+    const queueClearBtn = document.createElement('button');
+    queueClearBtn.className = 'fpv-mv-qbtn';
+    queueClearBtn.type = 'button';
+    queueClearBtn.title = t('queue.clearTitle');
+    queueClearBtn.textContent = '✕';
+    queueClearBtn.addEventListener('click', () => savePendingQueue([]));
+    queueBar.append(queueBarText, queueOpenBtn, queueClearBtn);
+
+    function syncCardBadgesAndBars() {
+        const host = getRemoteHost();
+        const queue = loadPendingQueue();
+        for (const thumb of document.querySelectorAll(ALL_THUMBNAILS)) {
+            const slug = thumb.dataset.room?.toLowerCase();
+            const info = getRoomSelectionStatus(slug);
+            if (info.badge) thumb.setAttribute('data-fpv-mv-badge', info.badge);
+            else thumb.removeAttribute('data-fpv-mv-badge');
+        }
+        if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
+
+        const listCount = host ? (host.rooms?.length || 0) : queue.length;
+        listMvBtn.lastChild.textContent = listCount > 0
+            ? t('list.mvLabelCount', { count: listCount })
+            : t('list.mvLabel');
+
+        if (!mvState.open && !host && queue.length > 0 && document.body) {
+            if (!style?.isConnected) style = GM_addStyle(CSS);
+            if (!queueBar.isConnected) document.body.append(queueBar);
+            queueBarText.textContent = t('queue.barText', {
+                count: queue.length,
+                max: MAX_MV_TILES,
+                list: queue.map((q) => q.label).join(', '),
+            });
+            queueBar.hidden = false;
+        } else {
+            queueBar.hidden = true;
+        }
+    }
+
+    // Full-page Multi-View DOM
+    const mvRoot = document.createElement('div');
+    mvRoot.id = 'fpv-multiview';
+    mvRoot.hidden = true;
+
+    const mvStage = document.createElement('div');
+    mvStage.id = 'fpv-mv-stage';
+    mvStage.dataset.layout = 'grid';
+    mvStage.dataset.count = '0';
+
+    const mvDrawer = document.createElement('aside');
+    mvDrawer.id = 'fpv-mv-drawer';
+    mvDrawer.hidden = true;
+
+    const mvDrawerTop = document.createElement('div');
+    mvDrawerTop.className = 'fpv-mv-drawer-top';
+
+    const mvDrawerTitleRow = document.createElement('div');
+    mvDrawerTitleRow.className = 'fpv-mv-drawer-title';
+    const mvDrawerTitleText = document.createElement('span');
+    mvDrawerTitleText.textContent = t('drawer.titleInitial');
+    const mvDrawerRefreshBtn = document.createElement('button');
+    mvDrawerRefreshBtn.className = 'fpv-mv-qbtn';
+    mvDrawerRefreshBtn.type = 'button';
+    mvDrawerRefreshBtn.title = t('drawer.refreshTitle');
+    mvDrawerRefreshBtn.textContent = '↻';
+    mvDrawerRefreshBtn.addEventListener('click', () => refreshMvSources());
+    mvDrawerTitleRow.append(mvDrawerTitleText, mvDrawerRefreshBtn);
+
+    const mvAddForm = document.createElement('form');
+    mvAddForm.className = 'fpv-mv-add-form';
+    const mvAddInput = document.createElement('input');
+    mvAddInput.className = 'fpv-mv-add-input';
+    mvAddInput.type = 'text';
+    mvAddInput.placeholder = t('drawer.addPlaceholder');
+    const mvAddSubmit = document.createElement('button');
+    mvAddSubmit.className = 'fpv-mv-qbtn';
+    mvAddSubmit.type = 'submit';
+    mvAddSubmit.dataset.primary = '';
+    mvAddSubmit.textContent = '+';
+    mvAddForm.append(mvAddInput, mvAddSubmit);
+    mvAddForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const parsed = parseRoomInput(mvAddInput.value);
+        if (!parsed) {
+            showToast(t('toast.invalidRoom'));
+            return;
+        }
+        mvAddInput.value = '';
+        addMultiViewTile(parsed.slug, parsed.label);
+    });
+
+    const mvFilterRow = document.createElement('div');
+    mvFilterRow.className = 'fpv-mv-filter-row';
+    const mvSearchInput = document.createElement('input');
+    mvSearchInput.id = 'fpv-mv-search';
+    mvSearchInput.className = 'fpv-mv-add-input';
+    mvSearchInput.type = 'text';
+    mvSearchInput.placeholder = t('drawer.filterPlaceholder');
+    const mvSearchClearBtn = document.createElement('button');
+    mvSearchClearBtn.className = 'fpv-mv-qbtn';
+    mvSearchClearBtn.type = 'button';
+    mvSearchClearBtn.title = t('drawer.clearSearchTitle');
+    mvSearchClearBtn.textContent = '✕';
+    mvSearchClearBtn.hidden = true;
+    mvSearchInput.addEventListener('input', () => {
+        mvState.searchQuery = mvSearchInput.value.trim().toLowerCase();
+        mvSearchClearBtn.hidden = !mvState.searchQuery;
+        renderMvDrawerList();
+    });
+    mvSearchClearBtn.addEventListener('click', () => {
+        mvSearchInput.value = '';
+        mvState.searchQuery = '';
+        mvSearchClearBtn.hidden = true;
+        renderMvDrawerList();
+        mvSearchInput.focus();
+    });
+    mvFilterRow.append(mvSearchInput, mvSearchClearBtn);
+
+    const mvToggleRow = document.createElement('div');
+    mvToggleRow.className = 'fpv-mv-toggle-row';
+    const mvOnlyPublicBtn = document.createElement('button');
+    mvOnlyPublicBtn.id = 'fpv-mv-only-public';
+    mvOnlyPublicBtn.className = 'fpv-mv-pill-toggle';
+    mvOnlyPublicBtn.type = 'button';
+    mvOnlyPublicBtn.textContent = t('drawer.onlyPublic');
+    mvOnlyPublicBtn.title = t('drawer.onlyPublicTitle');
+    mvOnlyPublicBtn.addEventListener('click', () => {
+        mvState.onlyPublic = !mvState.onlyPublic;
+        GM_setValue(MV_ONLY_PUBLIC_KEY, mvState.onlyPublic);
+        syncDrawerControlStates();
+        renderMvDrawerList();
+    });
+
+    const mvAutoReplaceBtn = document.createElement('button');
+    mvAutoReplaceBtn.id = 'fpv-mv-auto-replace';
+    mvAutoReplaceBtn.className = 'fpv-mv-pill-toggle';
+    mvAutoReplaceBtn.type = 'button';
+    mvAutoReplaceBtn.textContent = t('drawer.autoReplace');
+    mvAutoReplaceBtn.title = t('drawer.autoReplaceTitle');
+    mvAutoReplaceBtn.addEventListener('click', () => {
+        mvState.autoReplace = !mvState.autoReplace;
+        GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
+        syncDrawerControlStates();
+        for (const tile of mvState.tiles) refreshTileStatusDisplay(tile);
+        showToast(mvState.autoReplace ? t('toast.arEnabled') : t('toast.arDisabled'));
+    });
+    mvToggleRow.append(mvOnlyPublicBtn, mvAutoReplaceBtn);
+
+    function syncDrawerControlStates() {
+        mvOnlyPublicBtn.toggleAttribute('data-on', mvState.onlyPublic);
+        mvAutoReplaceBtn.toggleAttribute('data-on', mvState.autoReplace);
+        const exclCount = mvState.autoReplaceExcluded.size;
+        mvAutoReplaceBtn.title = exclCount > 0
+            ? t('drawer.autoReplaceTitleExcluded', { count: exclCount })
+            : t('drawer.autoReplaceTitle');
+    }
+    syncDrawerControlStates();
+
+    mvDrawerTop.append(mvDrawerTitleRow, mvAddForm, mvFilterRow, mvToggleRow);
+    const mvDrawerList = document.createElement('div');
+    mvDrawerList.className = 'fpv-mv-drawer-list';
+    mvDrawer.append(mvDrawerTop, mvDrawerList);
+    mvRoot.append(mvStage, mvDrawer);
+
+    // Drag & Drop: internal tile drag swaps positions without pausing <video>;
+    // drawer item drag replaces any target tile (even at 9/9) or adds on stage;
+    // external Chaturbate link drop adds or replaces a tile.
+    let draggedTileSlug = null;
+    let draggedDrawerRoom = null;
+
+    function swapMultiViewTiles(slugA, slugB) {
+        if (!slugA || !slugB || slugA === slugB) return;
+        const idxA = mvState.tiles.findIndex((t) => t.slug === slugA);
+        const idxB = mvState.tiles.findIndex((t) => t.slug === slugB);
+        if (idxA === -1 || idxB === -1) return;
+        const tmp = mvState.tiles[idxA];
+        mvState.tiles[idxA] = mvState.tiles[idxB];
+        mvState.tiles[idxB] = tmp;
+        if (mvState.layout === 'focus') {
+            if (mvState.focusedSlug === slugA) mvState.focusedSlug = slugB;
+            else if (mvState.focusedSlug === slugB) mvState.focusedSlug = slugA;
+        }
+        syncMultiViewStage();
+    }
+
+    function extractDroppedRoom(dataTransfer) {
+        if (!dataTransfer) return null;
+        const candidates = [
+            dataTransfer.getData('text/uri-list'),
+            dataTransfer.getData('text/plain'),
+        ];
+        for (const raw of candidates) {
+            if (!raw) continue;
+            for (const line of raw.split(/\r?\n/)) {
+                if (!line || line.startsWith('#')) continue;
+                const parsed = parseRoomInput(line);
+                if (parsed) return parsed;
+            }
+        }
+        return null;
+    }
+
+    mvRoot.addEventListener('dragover', (event) => {
+        if (!mvState.open) return;
+        event.preventDefault();
+        const overTile = event.target.closest('.fpv-mv-tile');
+        if (draggedTileSlug) {
+            event.dataTransfer.dropEffect = overTile ? 'move' : 'none';
+            for (const t of mvState.tiles) {
+                t.el.toggleAttribute('data-drop', t.el === overTile && t.slug !== draggedTileSlug);
+            }
+            return;
+        }
+        if (draggedDrawerRoom) {
+            const overStage = Boolean(event.target.closest('#fpv-mv-stage'));
+            if (overTile) {
+                const same = overTile.dataset.room === draggedDrawerRoom.slug;
+                event.dataTransfer.dropEffect = same ? 'none' : 'move';
+            } else {
+                event.dataTransfer.dropEffect = overStage ? 'copy' : 'none';
+            }
+            for (const t of mvState.tiles) {
+                t.el.toggleAttribute('data-drop', t.el === overTile && t.slug !== draggedDrawerRoom.slug);
+            }
+            return;
+        }
+        event.dataTransfer.dropEffect = 'copy';
+        for (const t of mvState.tiles) t.el.toggleAttribute('data-drop', t.el === overTile);
+    });
+    mvRoot.addEventListener('dragleave', (event) => {
+        if (!mvRoot.contains(event.relatedTarget)) {
+            for (const t of mvState.tiles) t.el.removeAttribute('data-drop');
+        }
+    });
+    mvRoot.addEventListener('drop', (event) => {
+        if (!mvState.open) return;
+        event.preventDefault();
+        const overTileEl = event.target.closest('.fpv-mv-tile');
+        const overStage = Boolean(event.target.closest('#fpv-mv-stage'));
+        for (const t of mvState.tiles) {
+            t.el.removeAttribute('data-drop');
+            t.el.removeAttribute('data-dragging');
+        }
+        if (draggedDrawerRoom?.row) draggedDrawerRoom.row.removeAttribute('data-dragging');
+        const internalSlug = draggedTileSlug || event.dataTransfer?.getData('application/x-fpv-mv-tile') || '';
+        draggedTileSlug = null;
+        if (internalSlug) {
+            const targetSlug = overTileEl?.dataset.room;
+            if (targetSlug && targetSlug !== internalSlug) {
+                swapMultiViewTiles(internalSlug, targetSlug);
+            }
+            return;
+        }
+        let drawerDrop = draggedDrawerRoom;
+        draggedDrawerRoom = null;
+        if (!drawerDrop) {
+            const rawDrawer = event.dataTransfer?.getData('application/x-fpv-mv-drawer');
+            if (rawDrawer) {
+                try {
+                    const obj = JSON.parse(rawDrawer);
+                    if (obj?.slug) drawerDrop = { slug: String(obj.slug).toLowerCase(), label: obj.label || obj.slug };
+                } catch {}
+            }
+        }
+        if (drawerDrop) {
+            if (overTileEl) {
+                const targetSlug = overTileEl.dataset.room;
+                if (!targetSlug || targetSlug === drawerDrop.slug) return;
+                if (mvState.tiles.some((t) => t.slug === drawerDrop.slug)) {
+                    swapMultiViewTiles(drawerDrop.slug, targetSlug);
+                } else {
+                    const oldTile = mvState.tiles.find((t) => t.slug === targetSlug);
+                    const oldLabel = oldTile?.label || targetSlug;
+                    replaceMultiViewTile(targetSlug, drawerDrop.slug, drawerDrop.label);
+                    showToast(t('toast.replaced', { old: oldLabel, next: drawerDrop.label }));
+                }
+                return;
+            }
+            if (overStage) {
+                addMultiViewTile(drawerDrop.slug, drawerDrop.label);
+            }
+            return;
+        }
+        const parsed = extractDroppedRoom(event.dataTransfer);
+        if (!parsed) {
+            showToast(t('toast.invalidDrop'));
+            return;
+        }
+        if (overTileEl && !mvState.tiles.some((t) => t.slug === parsed.slug)) {
+            const idx = mvState.tiles.findIndex((t) => t.el === overTileEl);
+            if (idx !== -1 && mvState.tiles.length >= MAX_MV_TILES) {
+                replaceMultiViewTile(mvState.tiles[idx].slug, parsed.slug, parsed.label);
+                return;
+            }
+        }
+        addMultiViewTile(parsed.slug, parsed.label);
+    });
+
+    function refreshTileStatusDisplay(tile, now = performance.now()) {
+        if (tile.state === 'live') {
+            tile.statusEl.hidden = true;
+            return;
+        }
+        tile.statusEl.hidden = false;
+        tile.statusEl.textContent = '';
+        const mainLine = document.createElement('div');
+        mainLine.textContent = tile.baseStatusMessage || '';
+        tile.statusEl.append(mainLine);
+        if (mvState.autoReplace && tile.unavailableSince !== null) {
+            const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
+            const remSec = Math.max(0, Math.ceil((limitMs - (now - tile.unavailableSince)) / 1000));
+            const subLine = document.createElement('div');
+            subLine.className = 'fpv-mv-status-sub';
+            subLine.textContent = tile.autoReplacing
+                ? t('tile.arSearching')
+                : t('tile.arCountdown', { sec: remSec });
+            tile.statusEl.append(subLine);
+        }
+    }
+
+    function setTileStatus(tile, state, message = '') {
+        tile.state = state;
+        tile.baseStatusMessage = message;
+        if (state === 'live' || state === 'connecting') {
+            tile.unavailableSince = null;
+            tile.unavailableReason = null;
+            tile.autoReplacing = false;
+        } else if (state === 'private' || state === 'offline' || state === 'locked') {
+            if (tile.unavailableReason !== state) {
+                tile.unavailableSince = performance.now();
+                tile.unavailableReason = state;
+            }
+        }
+        if (state !== 'connecting' && state !== 'live') tile.streamPrepared = false;
+        refreshTileStatusDisplay(tile);
+        updateTitle();
+    }
+
+    function syncVideoAspectRatio(video) {
+        if (!video) return;
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+            const ar = String(video.videoWidth / video.videoHeight);
+            if (video.style.getPropertyValue('--fpv-ar') !== ar) {
+                video.style.setProperty('--fpv-ar', ar);
+            }
+            if (!video.hasAttribute('data-fpv-ar')) video.setAttribute('data-fpv-ar', '');
+        } else {
+            video.style.removeProperty('--fpv-ar');
+            video.removeAttribute('data-fpv-ar');
+        }
+    }
+
+    function destroyTileStream(tile) {
+        tile.streamPrepared = false;
+        tile.controller?.abort();
+        tile.controller = null;
+        tile.hls?.destroy();
+        tile.hls = null;
+        pendingAudioVideos.delete(tile.video);
+        tile.video.pause();
+        tile.video.removeAttribute('src');
+        tile.video.load();
+        syncVideoAspectRatio(tile.video);
+    }
+
+    async function connectTileStream(tile) {
+        destroyTileStream(tile);
+        const controller = new AbortController();
+        tile.controller = controller;
+        const { signal } = controller;
+        setTileStatus(tile, 'connecting', t('tile.connecting', { label: tile.label }));
+        tile.lastPollAt = performance.now();
+
+        try {
+            const data = await fetchRoomStreamInfo(tile.slug, signal);
+            if (signal.aborted || !mvState.open) return;
+            const status = String(data?.room_status || '').toLowerCase();
+            if (status === 'private') {
+                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
+                return;
+            }
+            if (status === 'hidden') {
+                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
+                return;
+            }
+            if (status === 'group') {
+                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
+                return;
+            }
+            if (status === 'offline') {
+                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+                return;
+            }
+            if (status === 'password protected') {
+                setTileStatus(tile, 'locked', t('tile.password', { label: tile.label }));
+                return;
+            }
+            if (!data?.success || status !== 'public' || !data.url || new URL(data.url).protocol !== 'https:') {
+                setTileStatus(tile, 'retry', t('tile.waiting', { label: tile.label, status: status || t('tile.noSource') }));
+                return;
+            }
+
+            applyVideoFilter(tile.video, tile.slug);
+            tile.video.muted = mvState.audioSlug !== tile.slug;
+            tile.video.volume = mvState.volume;
+
+            if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                const manyTiles = mvState.tiles.length >= 5;
+                const hls = new Hls({
+                    startLevel: -1,
+                    capLevelToPlayerSize: true,
+                    maxBufferLength: manyTiles ? 6 : 10,
+                    maxMaxBufferLength: manyTiles ? 12 : 20,
+                    backBufferLength: 0,
+                });
+                tile.hls = hls;
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    if (signal.aborted) return;
+                    tile.streamPrepared = true;
+                    updateTitle();
+                });
+                hls.on(Hls.Events.ERROR, (_, err) => {
+                    if (!err.fatal || signal.aborted) return;
+                    if (err.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                        hls.recoverMediaError();
+                    } else {
+                        checkTileRemoteStatus(tile);
+                    }
+                });
+                hls.attachMedia(tile.video);
+                hls.loadSource(data.url);
+            } else if (tile.video.canPlayType('application/vnd.apple.mpegurl')) {
+                tile.video.src = data.url;
+                tile.streamPrepared = true;
+                updateTitle();
+            } else {
+                setTileStatus(tile, 'error', t('tile.noHls'));
+                return;
+            }
+
+            await tile.video.play().catch(() => {
+                // Autoplay policy fallback if browser blocks unmuted start
+                if (!tile.video.muted) {
+                    tile.video.muted = true;
+                    if (mvState.audioSlug === tile.slug) mvState.audioSlug = null;
+                    syncMultiViewTilesUi();
+                    return tile.video.play().catch(() => {});
+                }
+            });
+        } catch {
+            if (!signal.aborted) {
+                setTileStatus(tile, 'retry', t('tile.retrying', { label: tile.label }));
+            }
+        }
+    }
+
+    async function checkTileRemoteStatus(tile) {
+        if (!mvState.open || !mvState.tiles.includes(tile)) return;
+        tile.lastPollAt = performance.now();
+        try {
+            const data = await fetchRoomStreamInfo(tile.slug);
+            if (!mvState.open || !mvState.tiles.includes(tile)) return;
+            const status = String(data?.room_status || '').toLowerCase();
+            if (status === 'public' && data?.success && data.url) {
+                connectTileStream(tile);
+            } else if (status === 'private') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
+            } else if (status === 'hidden') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
+            } else if (status === 'group') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
+            } else if (status === 'offline') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+            }
+        } catch {}
+    }
+
+    async function verifyBackgroundTileStatus(tile) {
+        if (!mvState.open || !mvState.tiles.includes(tile)) return;
+        tile.lastPollAt = performance.now();
+        try {
+            const data = await fetchRoomStreamInfo(tile.slug);
+            if (!mvState.open || !mvState.tiles.includes(tile)) return;
+            const status = String(data?.room_status || '').toLowerCase();
+            if (status === 'private') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
+            } else if (status === 'hidden') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
+            } else if (status === 'group') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
+            } else if (status === 'offline') {
+                destroyTileStream(tile);
+                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+            }
+        } catch {}
+    }
+
+    function setMultiViewAudio(slug, toggleIfSame = false) {
+        if (toggleIfSame && mvState.audioSlug === slug) {
+            mvState.audioSlug = null;
+        } else {
+            mvState.audioSlug = slug;
+        }
+        for (const tile of mvState.tiles) {
+            const unmuted = tile.slug === mvState.audioSlug;
+            tile.video.muted = !unmuted;
+            tile.video.volume = mvState.volume;
+            if (unmuted) {
+                applyAudioFilter(tile.video, tile.slug, { fromUserGesture: true });
+                if (tile.video.paused && tile.state === 'live') {
+                    tile.video.play().catch(() => {});
+                }
+            }
+        }
+        syncMultiViewTilesUi();
+    }
+
+    function clearSoloUiIdle() {
+        clearTimeout(soloIdleTimer);
+        soloIdleTimer = null;
+        mvRoot.removeAttribute('data-solo-idle');
+        hud.removeAttribute('data-solo-idle');
+    }
+
+    function bumpSoloUiActivity() {
+        if (!mvState.open || mvState.layout !== 'solo') {
+            clearSoloUiIdle();
+            return;
+        }
+        clearTimeout(soloIdleTimer);
+        mvRoot.removeAttribute('data-solo-idle');
+        hud.removeAttribute('data-solo-idle');
+        soloIdleTimer = setTimeout(() => {
+            if (!mvState.open || mvState.layout !== 'solo') return;
+            if (!filterPanel.hidden || mvState.drawerOpen) return;
+            mvRoot.setAttribute('data-solo-idle', '');
+            hud.setAttribute('data-solo-idle', '');
+        }, 2200);
+    }
+
+    function wakeVisibleTiles() {
+        const now = performance.now();
+        for (const tile of mvState.tiles) {
+            if (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug) continue;
+            tile.lastProgress = now;
+            if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
+                tile.video.play().catch(() => {});
+            }
+        }
+    }
+
+    function enterMultiViewSolo(slug) {
+        if (mvState.tiles.length < 2) return;
+        const target = mvState.tiles.find((t) => t.slug === slug) || mvState.tiles[0];
+        if (!target) return;
+        if (mvState.layout !== 'solo') {
+            mvState.drawerBeforeSolo = mvState.drawerOpen;
+            if (mvState.drawerOpen) {
+                mvState.drawerOpen = false;
+                statusProbeController?.abort();
+            }
+        }
+        mvState.layout = 'solo';
+        mvState.focusedSlug = target.slug;
+        mvState.activeSlug = target.slug;
+        wakeVisibleTiles();
+        syncMultiViewStage();
+        syncFilterUi();
+        bumpSoloUiActivity();
+    }
+
+    function exitMultiViewSolo(targetLayout = 'grid') {
+        if (mvState.layout !== 'solo') return;
+        mvState.layout = targetLayout === 'focus' && mvState.tiles.length >= 2 ? 'focus' : 'grid';
+        const restoreDrawer = mvState.drawerBeforeSolo;
+        mvState.drawerBeforeSolo = null;
+        if (restoreDrawer === true && !mvState.drawerOpen) {
+            mvState.drawerOpen = true;
+            refreshMvSources();
+        }
+        clearSoloUiIdle();
+        wakeVisibleTiles();
+        syncMultiViewStage();
+        syncFilterUi();
+    }
+
+    function toggleTileSolo(slug) {
+        if (mvState.tiles.length < 2) return;
+        if (mvState.layout === 'solo' && mvState.focusedSlug === slug) {
+            exitMultiViewSolo('grid');
+        } else {
+            enterMultiViewSolo(slug);
+        }
+    }
+
+    function stepMultiViewSolo(delta) {
+        if (!mvState.open || mvState.layout !== 'solo' || mvState.tiles.length < 2) return;
+        const idx = mvState.tiles.findIndex((t) => t.slug === mvState.focusedSlug);
+        const nextIdx = (idx === -1 ? 0 : (idx + delta + mvState.tiles.length) % mvState.tiles.length);
+        const nextTile = mvState.tiles[nextIdx];
+        if (!nextTile) return;
+        mvState.focusedSlug = nextTile.slug;
+        mvState.activeSlug = nextTile.slug;
+        wakeVisibleTiles();
+        syncMultiViewStage();
+        syncFilterUi();
+        bumpSoloUiActivity();
+    }
+
+    function toggleTileFocus(slug) {
+        if (mvState.tiles.length < 2) return;
+        mvState.activeSlug = slug;
+        if (mvState.layout === 'solo') {
+            mvState.focusedSlug = slug;
+            exitMultiViewSolo('focus');
+            return;
+        }
+        if (mvState.layout === 'grid') {
+            mvState.layout = 'focus';
+            mvState.focusedSlug = slug;
+        } else if (mvState.focusedSlug !== slug) {
+            mvState.focusedSlug = slug;
+        } else {
+            mvState.layout = 'grid';
+        }
+        syncMultiViewStage();
+        syncFilterUi();
+    }
+
+    function flashTileVolume(tile) {
+        tile.volPill.textContent = `${Math.round(mvState.volume * 100)}%`;
+        tile.volPill.hidden = false;
+        clearTimeout(tile.volTimer);
+        tile.volTimer = setTimeout(() => {
+            tile.volPill.hidden = true;
+        }, 1200);
+    }
+
+    function buildTileElement(slug, label) {
+        const el = document.createElement('div');
+        el.className = 'fpv-mv-tile';
+        el.dataset.room = slug;
+
+        const video = document.createElement('video');
+        video.className = 'fpv-mv-video';
+        video.playsInline = true;
+        video.muted = true;
+
+        const statusEl = document.createElement('div');
+        statusEl.className = 'fpv-mv-status';
+
+        const bar = document.createElement('div');
+        bar.className = 'fpv-mv-bar';
+        bar.draggable = true;
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'fpv-mv-title-wrap';
+        const gripEl = document.createElement('span');
+        gripEl.className = 'fpv-mv-grip';
+        gripEl.textContent = '⋮⋮';
+        gripEl.title = t('tile.gripTitle');
+        const soloNav = document.createElement('div');
+        soloNav.className = 'fpv-mv-solo-nav';
+        soloNav.hidden = true;
+        const prevBtn = document.createElement('button');
+        prevBtn.className = 'fpv-mv-tbtn';
+        prevBtn.type = 'button';
+        prevBtn.textContent = '‹';
+        prevBtn.title = t('tile.prevTitle');
+        const soloPosEl = document.createElement('span');
+        soloPosEl.className = 'fpv-mv-solo-pos';
+        const nextBtn = document.createElement('button');
+        nextBtn.className = 'fpv-mv-tbtn';
+        nextBtn.type = 'button';
+        nextBtn.textContent = '›';
+        nextBtn.title = t('tile.nextTitle');
+        soloNav.append(prevBtn, soloPosEl, nextBtn);
+        const linkEl = document.createElement('a');
+        linkEl.className = 'fpv-mv-room-link';
+        linkEl.href = `/${slug}/`;
+        linkEl.target = '_blank';
+        linkEl.rel = 'noopener';
+        linkEl.draggable = false;
+        linkEl.textContent = label;
+        linkEl.title = t('tile.openRoomTitle');
+        const statsPill = document.createElement('span');
+        statsPill.className = 'fpv-mv-stats';
+        statsPill.hidden = true;
+        const statsLabel = document.createElement('span');
+        const statsTip = document.createElement('span');
+        statsTip.className = 'fpv-mv-stats-tip';
+        statsPill.append(statsLabel, statsTip);
+        const volPill = document.createElement('span');
+        volPill.className = 'fpv-mv-vol-pill';
+        volPill.hidden = true;
+        titleWrap.append(gripEl, soloNav, linkEl, statsPill, volPill);
+
+        const actions = document.createElement('div');
+        actions.className = 'fpv-mv-actions';
+
+        const muteBtn = document.createElement('button');
+        muteBtn.className = 'fpv-mv-tbtn';
+        muteBtn.type = 'button';
+        muteBtn.title = t('tile.muteTitle');
+
+        const focusBtn = document.createElement('button');
+        focusBtn.className = 'fpv-mv-tbtn';
+        focusBtn.type = 'button';
+        focusBtn.textContent = '⤢';
+        focusBtn.title = t('tile.focusTitle');
+
+        const soloBtn = document.createElement('button');
+        soloBtn.className = 'fpv-mv-tbtn';
+        soloBtn.type = 'button';
+        soloBtn.textContent = '⛶';
+        soloBtn.title = t('tile.soloEnterTitle');
+
+        const reloadBtn = document.createElement('button');
+        reloadBtn.className = 'fpv-mv-tbtn';
+        reloadBtn.type = 'button';
+        reloadBtn.textContent = '↻';
+        reloadBtn.title = t('tile.reloadTitle');
+
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'fpv-mv-tbtn';
+        closeBtn.type = 'button';
+        closeBtn.textContent = '✕';
+        closeBtn.title = t('tile.closeTitle');
+
+        actions.append(muteBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
+        bar.append(titleWrap, actions);
+        el.append(video, statusEl, bar);
+
+        const tile = {
+            slug,
+            label,
+            el,
+            bar,
+            video,
+            statusEl,
+            linkEl,
+            soloNav,
+            soloPosEl,
+            muteBtn,
+            focusBtn,
+            soloBtn,
+            statsPill,
+            statsLabel,
+            statsTip,
+            volPill,
+            volTimer: null,
+            hls: null,
+            controller: null,
+            state: 'connecting',
+            baseStatusMessage: '',
+            unavailableSince: null,
+            unavailableReason: null,
+            autoReplacing: false,
+            streamPrepared: false,
+            lastTime: -1,
+            lastProgress: performance.now(),
+            lastPollAt: -Infinity,
+        };
+
+        video.addEventListener('loadedmetadata', () => syncVideoAspectRatio(video));
+        video.addEventListener('resize', () => syncVideoAspectRatio(video));
+        video.addEventListener('playing', () => {
+            syncVideoAspectRatio(video);
+            tile.lastProgress = performance.now();
+            setTileStatus(tile, 'live');
+        });
+        video.addEventListener('timeupdate', () => {
+            if (video.currentTime !== tile.lastTime && !video.paused) {
+                tile.lastTime = video.currentTime;
+                tile.lastProgress = performance.now();
+                if (tile.state !== 'live' && video.videoWidth > 0) setTileStatus(tile, 'live');
+            }
+        });
+
+        prevBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            stepMultiViewSolo(-1);
+        });
+        nextBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            stepMultiViewSolo(1);
+        });
+        muteBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            mvState.activeSlug = tile.slug;
+            setMultiViewAudio(tile.slug, true);
+            syncFilterUi();
+        });
+        focusBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            toggleTileFocus(tile.slug);
+        });
+        soloBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            toggleTileSolo(tile.slug);
+        });
+        reloadBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            connectTileStream(tile);
+        });
+        closeBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            removeMultiViewTile(tile.slug);
+        });
+        linkEl.addEventListener('click', (event) => event.stopPropagation());
+
+        bar.addEventListener('dragstart', (event) => {
+            if (mvState.layout === 'solo' || event.target.closest('button')) {
+                event.preventDefault();
+                return;
+            }
+            draggedTileSlug = tile.slug;
+            event.dataTransfer.effectAllowed = 'move';
+            try {
+                event.dataTransfer.setData('application/x-fpv-mv-tile', tile.slug);
+                event.dataTransfer.setData('text/plain', tile.slug);
+            } catch {}
+            tile.el.setAttribute('data-dragging', '');
+        });
+        bar.addEventListener('dragend', () => {
+            draggedTileSlug = null;
+            for (const t of mvState.tiles) {
+                t.el.removeAttribute('data-dragging');
+                t.el.removeAttribute('data-drop');
+            }
+        });
+
+        el.addEventListener('click', (event) => {
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav')) return;
+            mvState.activeSlug = tile.slug;
+            syncMultiViewTilesUi();
+            syncFilterUi();
+        });
+        el.addEventListener('dblclick', (event) => {
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav')) return;
+            if (mvState.layout === 'solo') {
+                exitMultiViewSolo('grid');
+            } else {
+                toggleTileFocus(tile.slug);
+            }
+        });
+        el.addEventListener('wheel', (event) => {
+            if (mvState.audioSlug !== tile.slug) return;
+            event.preventDefault();
+            const delta = event.deltaY < 0 ? 0.05 : -0.05;
+            mvState.volume = Math.min(1, Math.max(0.05, Math.round((mvState.volume + delta) * 100) / 100));
+            GM_setValue(MV_VOLUME_KEY, mvState.volume);
+            tile.video.volume = mvState.volume;
+            flashTileVolume(tile);
+        }, { passive: false });
+
+        return tile;
+    }
+
+    function syncMultiViewTilesUi() {
+        const count = mvState.tiles.length;
+        const isSoloLayout = mvState.layout === 'solo' && count >= 2;
+        for (let i = 0; i < count; i += 1) {
+            const tile = mvState.tiles[i];
+            const isAudio = tile.slug === mvState.audioSlug;
+            const isActive = tile.slug === mvState.activeSlug;
+            const isFocused = mvState.layout === 'focus' && tile.slug === mvState.focusedSlug && count >= 2;
+            const isSolo = isSoloLayout && tile.slug === mvState.focusedSlug;
+            const isCenterRow = mvState.layout === 'grid' && count === 3 && i === 2;
+            tile.el.style.order = String(i);
+            tile.bar.draggable = !isSoloLayout;
+            tile.el.toggleAttribute('data-unmuted', isAudio);
+            tile.el.toggleAttribute('data-active', isActive);
+            tile.el.toggleAttribute('data-focused', isFocused);
+            tile.el.toggleAttribute('data-solo', isSolo);
+            tile.el.toggleAttribute('data-mv-center-row', isCenterRow);
+            tile.muteBtn.textContent = isAudio ? '🔊' : '🔇';
+            tile.muteBtn.toggleAttribute('data-on', isAudio);
+            tile.focusBtn.toggleAttribute('data-on', isFocused);
+            tile.focusBtn.hidden = count < 2;
+            tile.soloBtn.toggleAttribute('data-on', isSolo);
+            tile.soloBtn.title = isSolo
+                ? t('tile.soloExitTitle')
+                : t('tile.soloEnterTitle');
+            tile.soloBtn.hidden = count < 2;
+            tile.soloNav.hidden = !isSolo;
+            if (isSolo) tile.soloPosEl.textContent = `${i + 1}/${count}`;
+        }
+    }
+
+    function syncMultiViewStage() {
+        const count = mvState.tiles.length;
+        if (count < 2 && mvState.layout !== 'grid') {
+            if (mvState.layout === 'solo') {
+                const restoreDrawer = mvState.drawerBeforeSolo;
+                mvState.drawerBeforeSolo = null;
+                if (restoreDrawer === true) mvState.drawerOpen = true;
+                clearSoloUiIdle();
+            }
+            mvState.layout = 'grid';
+        }
+        if (mvState.focusedSlug && !mvState.tiles.some((t) => t.slug === mvState.focusedSlug)) {
+            mvState.focusedSlug = mvState.tiles[0]?.slug || null;
+        }
+        if (mvState.activeSlug && !mvState.tiles.some((t) => t.slug === mvState.activeSlug)) {
+            mvState.activeSlug = mvState.tiles[0]?.slug || null;
+        }
+        if (mvState.audioSlug && !mvState.tiles.some((t) => t.slug === mvState.audioSlug)) {
+            mvState.audioSlug = null;
+        }
+        mvRoot.dataset.layout = mvState.layout;
+        mvRoot.toggleAttribute('data-drawer-open', mvState.drawerOpen);
+        mvStage.dataset.layout = mvState.layout;
+        mvStage.dataset.count = String(count);
+
+        let emptyEl = mvStage.querySelector('.fpv-mv-empty');
+        if (count === 0) {
+            if (!emptyEl) {
+                emptyEl = document.createElement('div');
+                emptyEl.className = 'fpv-mv-empty';
+                const h3 = document.createElement('h3');
+                h3.textContent = t('stage.emptyTitle', { max: MAX_MV_TILES });
+                const p = document.createElement('p');
+                p.textContent = t('stage.emptyBody');
+                const top4Btn = document.createElement('button');
+                top4Btn.className = 'fpv-mv-qbtn';
+                top4Btn.type = 'button';
+                top4Btn.dataset.primary = '';
+                top4Btn.textContent = t('stage.loadTop4');
+                top4Btn.addEventListener('click', () => fillTopFollowedCams(4));
+                emptyEl.append(h3, p, top4Btn);
+                mvStage.append(emptyEl);
+            }
+        } else if (emptyEl) {
+            emptyEl.remove();
+        }
+
+        mvDrawer.hidden = !mvState.drawerOpen;
+        mvDrawerTitleText.textContent = t('drawer.title', { count, max: MAX_MV_TILES });
+        syncMultiViewTilesUi();
+        syncHudButtons();
+        if (mvState.drawerOpen) renderMvDrawerList();
+        publishHostState();
+        syncMultiViewUrl();
+        updateTitle();
+    }
+
+    function addMultiViewTile(slug, label) {
+        const cleanSlug = slug?.toLowerCase();
+        if (!cleanSlug || !/^\w+$/.test(cleanSlug) || NOT_ROOMS.includes(cleanSlug)) return false;
+        const existing = mvState.tiles.find((t) => t.slug === cleanSlug);
+        if (existing) {
+            mvState.activeSlug = existing.slug;
+            syncMultiViewTilesUi();
+            syncFilterUi();
+            return false;
+        }
+        if (mvState.tiles.length >= MAX_MV_TILES) {
+            showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
+            return false;
+        }
+        const tile = buildTileElement(cleanSlug, label || cleanSlug);
+        mvState.tiles.push(tile);
+        if (!mvState.activeSlug) mvState.activeSlug = tile.slug;
+        if (!mvState.focusedSlug) mvState.focusedSlug = tile.slug;
+        mvStage.append(tile.el);
+        syncMultiViewStage();
+        syncFilterUi();
+        connectTileStream(tile);
+        return true;
+    }
+
+    function replaceMultiViewTile(oldSlug, newSlug, newLabel) {
+        const idx = mvState.tiles.findIndex((t) => t.slug === oldSlug);
+        if (idx === -1) return addMultiViewTile(newSlug, newLabel);
+        const oldTile = mvState.tiles[idx];
+        const hadAudio = mvState.audioSlug === oldTile.slug;
+        const hadFocus = mvState.focusedSlug === oldTile.slug;
+        destroyTileStream(oldTile);
+        clearTimeout(oldTile.volTimer);
+
+        const newTile = buildTileElement(newSlug.toLowerCase(), newLabel || newSlug);
+        mvState.tiles[idx] = newTile;
+        oldTile.el.replaceWith(newTile.el);
+        mvState.activeSlug = newTile.slug;
+        if (hadAudio) mvState.audioSlug = newTile.slug;
+        if (hadFocus) mvState.focusedSlug = newTile.slug;
+        syncMultiViewStage();
+        syncFilterUi();
+        connectTileStream(newTile);
+        return true;
+    }
+
+    function removeMultiViewTile(slug) {
+        const idx = mvState.tiles.findIndex((t) => t.slug === slug);
+        if (idx === -1) return;
+        const wasSoloed = mvState.layout === 'solo' && mvState.focusedSlug === slug;
+        const [removed] = mvState.tiles.splice(idx, 1);
+        destroyTileStream(removed);
+        clearTimeout(removed.volTimer);
+        removed.el.remove();
+        if (wasSoloed) {
+            mvState.layout = 'grid';
+            const restoreDrawer = mvState.drawerBeforeSolo;
+            mvState.drawerBeforeSolo = null;
+            if (restoreDrawer === true && mvState.tiles.length > 0) {
+                mvState.drawerOpen = true;
+                refreshMvSources();
+            }
+            clearSoloUiIdle();
+            wakeVisibleTiles();
+        }
+        if (mvState.tiles.length === 0) {
+            mvState.drawerOpen = true;
+            refreshMvSources();
+        }
+        syncMultiViewStage();
+        syncFilterUi();
+    }
+
+    function describeRoomStatus(rawStatus, hasPassword = false) {
+        if (hasPassword || rawStatus === 'password protected' || rawStatus === 'password') {
+            return { icon: '🔒', text: t('status.password'), rank: 2, streamable: false };
+        }
+        switch (String(rawStatus || '').toLowerCase()) {
+            case 'public':
+                return { icon: '🟢', text: t('status.public'), rank: 0, streamable: true };
+            case 'away':
+                return { icon: '🟡', text: t('status.away'), rank: 1, streamable: false };
+            case 'private':
+                return { icon: '🔒', text: t('status.private'), rank: 2, streamable: false };
+            case 'hidden':
+                return { icon: '🔒', text: t('status.hidden'), rank: 2, streamable: false };
+            case 'group':
+                return { icon: '🔒', text: t('status.group'), rank: 2, streamable: false };
+            case 'offline':
+                return { icon: '🔴', text: t('status.offline'), rank: 3, streamable: false };
+            default:
+                return { icon: '🟡', text: t('status.connecting'), rank: 1, streamable: false };
+        }
+    }
+
+    function iconToStatusString(icon) {
+        if (icon === '🟢' || icon === '⏸️') return 'public';
+        if (icon === '🔒') return 'private';
+        if (icon === '🔴') return 'offline';
+        return '';
+    }
+
+    function resolveEffectiveRoomStatus(slug, fallbackShow = '', hasPassword = false) {
+        const clean = slug?.toLowerCase();
+        const cached = clean ? liveRoomStatuses.get(clean) : null;
+        if (cached && Date.now() - cached.ts < 45000) {
+            return describeRoomStatus(cached.status, hasPassword && cached.status !== 'public');
+        }
+        const activeTile = clean ? mvState.tiles.find((t) => t.slug === clean) : null;
+        if (activeTile) {
+            if (activeTile.state === 'live') return describeRoomStatus('public', false);
+            if (activeTile.state === 'private') return describeRoomStatus('private', false);
+            if (activeTile.state === 'offline') return describeRoomStatus('offline', false);
+            if (activeTile.state === 'locked') return describeRoomStatus('password protected', true);
+        }
+        if (clean && clean === room) {
+            const localStatus = iconToStatusString(getRoomStatusIcon());
+            if (localStatus) return describeRoomStatus(localStatus, false);
+        }
+        if (clean) {
+            for (const info of remoteOpenTabs.values()) {
+                if (info.slug === clean) {
+                    const tabStatus = iconToStatusString(info.icon);
+                    if (tabStatus) return describeRoomStatus(tabStatus, false);
+                }
+            }
+        }
+        return describeRoomStatus(fallbackShow || 'public', hasPassword);
+    }
+
+    function sortFollowedRoomsInPlace() {
+        followedRoomsCache.sort((a, b) => {
+            const sa = resolveEffectiveRoomStatus(a.username, a.current_show || a.label, a.has_password);
+            const sb = resolveEffectiveRoomStatus(b.username, b.current_show || b.label, b.has_password);
+            return (sa.rank - sb.rank) || ((a._origIdx ?? 0) - (b._origIdx ?? 0));
+        });
+    }
+
+    let drawerRenderRaf = 0;
+
+    function scheduleMvDrawerRender() {
+        if (!mvState.open || !mvState.drawerOpen || drawerRenderRaf) return;
+        drawerRenderRaf = requestAnimationFrame(() => {
+            drawerRenderRaf = 0;
+            if (mvState.open && mvState.drawerOpen) renderMvDrawerList();
+        });
+    }
+
+    onLiveRoomStatusChanged = () => {
+        if (mvState.open && mvState.drawerOpen) {
+            sortFollowedRoomsInPlace();
+            scheduleMvDrawerRender();
+        }
+    };
+
+    async function probeDrawerRoomStatuses() {
+        statusProbeController?.abort();
+        if (!mvState.open || !mvState.drawerOpen) return;
+        const controller = new AbortController();
+        statusProbeController = controller;
+        const { signal } = controller;
+
+        const slugsToProbe = [];
+        const seen = new Set();
+        const maybeQueue = (slug) => {
+            const clean = slug?.toLowerCase();
+            if (!clean || seen.has(clean)) return;
+            seen.add(clean);
+            const cached = liveRoomStatuses.get(clean);
+            if (cached && Date.now() - cached.ts < 12000) return;
+            slugsToProbe.push(clean);
+        };
+        if (room) maybeQueue(room);
+        for (const info of remoteOpenTabs.values()) maybeQueue(info.slug);
+        for (const item of followedRoomsCache.slice(0, 40)) maybeQueue(item.username);
+
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < slugsToProbe.length; i += BATCH_SIZE) {
+            if (signal.aborted || !mvState.open || !mvState.drawerOpen) return;
+            const batch = slugsToProbe.slice(i, i + BATCH_SIZE);
+            await Promise.all(batch.map((slug) => fetchRoomStreamInfo(slug, signal).catch(() => {})));
+        }
+        if (!signal.aborted && mvState.open && mvState.drawerOpen) {
+            sortFollowedRoomsInPlace();
+            scheduleMvDrawerRender();
+        }
+    }
+
+    async function fetchFollowedOnlineRooms(triggerProbe = true) {
+        followedFetchController?.abort();
+        const controller = new AbortController();
+        followedFetchController = controller;
+        try {
+            const resp = await fetch(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                cache: 'no-store',
+                signal: controller.signal,
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (controller.signal.aborted || !Array.isArray(data?.rooms)) return;
+            lastFollowedFetchAt = performance.now();
+            followedRoomsCache = data.rooms.map((r, idx) => ({ ...r, _origIdx: idx }));
+            sortFollowedRoomsInPlace();
+            if (mvState.open && mvState.drawerOpen) {
+                scheduleMvDrawerRender();
+                if (triggerProbe) probeDrawerRoomStatuses();
+            }
+        } catch {}
+    }
+
+    async function autoReplaceTileWithFollowed(tile) {
+        if (!mvState.open || !mvState.autoReplace || tile.autoReplacing) return;
+        tile.autoReplacing = true;
+        refreshTileStatusDisplay(tile);
+        try {
+            const now = performance.now();
+            if (followedRoomsCache.length === 0 || now - lastFollowedFetchAt > 30000) {
+                await fetchFollowedOnlineRooms(false);
+            }
+            if (!mvState.open || !mvState.autoReplace || !mvState.tiles.includes(tile) || tile.state === 'live') return;
+
+            const activeSet = new Set(mvState.tiles.map((t) => t.slug));
+            const cutoff = Date.now() - 180000;
+            for (const [slug, ts] of recentlyReplacedOut) {
+                if (ts < cutoff) recentlyReplacedOut.delete(slug);
+            }
+
+            const candidates = followedRoomsCache.filter((r) => {
+                const slug = String(r.username || '').toLowerCase();
+                if (!slug || activeSet.has(slug) || recentlyReplacedOut.has(slug) || isAutoReplaceExcluded(slug)) return false;
+                return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
+            });
+
+            for (const cand of candidates.slice(0, 6)) {
+                const candSlug = String(cand.username).toLowerCase();
+                try {
+                    const info = await fetchRoomStreamInfo(candSlug);
+                    if (!mvState.open || !mvState.autoReplace || !mvState.tiles.includes(tile) || tile.state === 'live') return;
+                    if (info?.success && String(info.room_status || '').toLowerCase() === 'public' && info.url) {
+                        const oldLabel = tile.label;
+                        recentlyReplacedOut.set(tile.slug, Date.now());
+                        replaceMultiViewTile(tile.slug, candSlug, cand.username);
+                        showToast(t('toast.autoReplaced', { old: oldLabel, next: cand.username }));
+                        return;
+                    }
+                } catch {}
+            }
+
+            // No free public followed cam right now: wait 20s before retrying
+            const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
+            tile.unavailableSince = performance.now() - limitMs + 20000;
+            tile.autoReplacing = false;
+            refreshTileStatusDisplay(tile);
+        } catch {
+            tile.autoReplacing = false;
+            refreshTileStatusDisplay(tile);
+        }
+    }
+
+    function refreshMvSources() {
+        lastDrawerRefreshAt = performance.now();
+        for (const [tabId, info] of remoteOpenTabs) {
+            if (Date.now() - info.ts > 180000) remoteOpenTabs.delete(tabId);
+        }
+        emitBus('discover-tabs', {});
+        fetchFollowedOnlineRooms(true);
+        probeDrawerRoomStatuses();
+        scheduleMvDrawerRender();
+    }
+
+    function fillTopFollowedCams(targetMax = null) {
+        const cap = Math.min(MAX_MV_TILES, targetMax ?? (mvState.tiles.length < 4 ? 4 : MAX_MV_TILES));
+        const candidates = followedRoomsCache.filter((r) => {
+            const slug = String(r.username || '').toLowerCase();
+            if (!slug || mvState.tiles.some((t) => t.slug === slug) || isAutoReplaceExcluded(slug)) return false;
+            return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
+        });
+        for (const item of candidates) {
+            if (mvState.tiles.length >= cap) break;
+            addMultiViewTile(item.username.toLowerCase(), item.username);
+        }
+    }
+
+    // Persistent DOM structure for flicker-free in-place drawer list reconciliation
+    const openTabsSection = document.createElement('div');
+    openTabsSection.hidden = true;
+    const openTabsHdr = document.createElement('div');
+    openTabsHdr.className = 'fpv-mv-sec-hdr';
+    const openTabsTitleEl = document.createElement('span');
+    const openTabsAddAllBtn = document.createElement('button');
+    openTabsAddAllBtn.className = 'fpv-mv-qbtn';
+    openTabsAddAllBtn.type = 'button';
+    openTabsAddAllBtn.textContent = t('drawer.addAllOpenTabs');
+    openTabsAddAllBtn.hidden = true;
+    let currentUnaddedOpenTabs = [];
+    openTabsAddAllBtn.addEventListener('click', () => {
+        for (const tab of currentUnaddedOpenTabs) {
+            if (mvState.tiles.length >= MAX_MV_TILES) break;
+            addMultiViewTile(tab.slug, tab.label);
+        }
+    });
+    openTabsHdr.append(openTabsTitleEl, openTabsAddAllBtn);
+    const openTabsRowsEl = document.createElement('div');
+    openTabsSection.append(openTabsHdr, openTabsRowsEl);
+
+    const followedSection = document.createElement('div');
+    const followedHdr = document.createElement('div');
+    followedHdr.className = 'fpv-mv-sec-hdr';
+    followedHdr.style.marginTop = '10px';
+    const followedTitleEl = document.createElement('span');
+    const followedTopBtn = document.createElement('button');
+    followedTopBtn.className = 'fpv-mv-qbtn';
+    followedTopBtn.type = 'button';
+    followedTopBtn.textContent = t('drawer.fillTop4');
+    followedTopBtn.hidden = true;
+    followedTopBtn.addEventListener('click', () => fillTopFollowedCams());
+    followedHdr.append(followedTitleEl, followedTopBtn);
+    const followedEmptyNote = document.createElement('div');
+    followedEmptyNote.className = 'fpv-mv-sub';
+    followedEmptyNote.style.padding = '6px 4px';
+    followedEmptyNote.textContent = t('drawer.emptyFollowed');
+    followedEmptyNote.hidden = true;
+    const followedRowsEl = document.createElement('div');
+    followedSection.append(followedHdr, followedEmptyNote, followedRowsEl);
+
+    mvDrawerList.append(openTabsSection, followedSection);
+
+    const openTabRowMap = new Map();
+    const followedRowMap = new Map();
+
+    function syncDrawerRows(container, rowMap, items) {
+        const nextSlugs = new Set(items.map((item) => item.slug));
+        for (const [slug, rec] of rowMap) {
+            if (!nextSlugs.has(slug)) {
+                rec.row.remove();
+                rowMap.delete(slug);
+            }
+        }
+
+        for (const item of items) {
+            let rec = rowMap.get(item.slug);
+            const badgeText = item.selected ? t('drawer.rowActive') : '+';
+            const showArToggle = Boolean(item.showAutoReplaceToggle);
+            const excluded = showArToggle && isAutoReplaceExcluded(item.slug);
+            const arBtnText = excluded ? '🚫' : '↻';
+            const arBtnTitle = excluded
+                ? t('drawer.arIncludeTitle')
+                : t('drawer.arExcludeTitle');
+            if (!rec) {
+                const row = document.createElement('div');
+                row.className = 'fpv-mv-item';
+                row.draggable = true;
+                row.title = t('drawer.rowTitle');
+                row.toggleAttribute('data-selected', item.selected);
+
+                const img = document.createElement('img');
+                img.className = 'fpv-mv-thumb';
+                img.draggable = false;
+                img.decoding = 'async';
+                img.referrerPolicy = 'no-referrer';
+                img.src = item.imgUrl;
+
+                const meta = document.createElement('div');
+                meta.className = 'fpv-mv-meta';
+                const nameEl = document.createElement('div');
+                nameEl.className = 'fpv-mv-name';
+                nameEl.textContent = item.label;
+                const subEl = document.createElement('div');
+                subEl.className = 'fpv-mv-sub';
+                subEl.textContent = item.subText;
+                meta.append(nameEl, subEl);
+
+                const arBtn = document.createElement('button');
+                arBtn.className = 'fpv-mv-ar-btn';
+                arBtn.type = 'button';
+                arBtn.hidden = !showArToggle;
+                arBtn.textContent = arBtnText;
+                arBtn.title = arBtnTitle;
+                arBtn.toggleAttribute('data-excluded', excluded);
+                arBtn.setAttribute('aria-pressed', String(excluded));
+
+                const badgeEl = document.createElement('span');
+                badgeEl.className = 'fpv-mv-badge';
+                badgeEl.textContent = badgeText;
+
+                row.append(img, meta, arBtn, badgeEl);
+                rec = {
+                    slug: item.slug,
+                    label: item.label,
+                    targetImg: item.imgUrl,
+                    row,
+                    img,
+                    nameEl,
+                    subEl,
+                    arBtn,
+                    badgeEl,
+                };
+                arBtn.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    toggleAutoReplaceExcluded(rec.slug, rec.label);
+                });
+                row.addEventListener('dragstart', (event) => {
+                    if (event.target.closest('button')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    draggedDrawerRoom = { slug: rec.slug, label: rec.label, row };
+                    event.dataTransfer.effectAllowed = 'copyMove';
+                    try {
+                        event.dataTransfer.setData('application/x-fpv-mv-drawer', JSON.stringify({ slug: rec.slug, label: rec.label }));
+                        event.dataTransfer.setData('text/plain', `${location.origin}/${rec.slug}/`);
+                    } catch {}
+                    row.setAttribute('data-dragging', '');
+                });
+                row.addEventListener('dragend', () => {
+                    draggedDrawerRoom = null;
+                    row.removeAttribute('data-dragging');
+                    for (const t of mvState.tiles) t.el.removeAttribute('data-drop');
+                });
+                row.addEventListener('click', () => {
+                    if (mvState.tiles.some((t) => t.slug === rec.slug)) removeMultiViewTile(rec.slug);
+                    else addMultiViewTile(rec.slug, rec.label);
+                });
+                rowMap.set(item.slug, rec);
+            } else {
+                rec.label = item.label;
+                if (rec.row.hasAttribute('data-selected') !== item.selected) {
+                    rec.row.toggleAttribute('data-selected', item.selected);
+                }
+                if (rec.nameEl.textContent !== item.label) {
+                    rec.nameEl.textContent = item.label;
+                }
+                if (rec.subEl.textContent !== item.subText) {
+                    rec.subEl.textContent = item.subText;
+                }
+                if (rec.arBtn.hidden !== !showArToggle) {
+                    rec.arBtn.hidden = !showArToggle;
+                }
+                if (showArToggle) {
+                    if (rec.arBtn.textContent !== arBtnText) rec.arBtn.textContent = arBtnText;
+                    if (rec.arBtn.title !== arBtnTitle) rec.arBtn.title = arBtnTitle;
+                    if (rec.arBtn.hasAttribute('data-excluded') !== excluded) {
+                        rec.arBtn.toggleAttribute('data-excluded', excluded);
+                        rec.arBtn.setAttribute('aria-pressed', String(excluded));
+                    }
+                }
+                if (rec.badgeEl.textContent !== badgeText) {
+                    rec.badgeEl.textContent = badgeText;
+                }
+                if (item.imgUrl && rec.targetImg !== item.imgUrl) {
+                    rec.targetImg = item.imgUrl;
+                    const preload = new Image();
+                    preload.referrerPolicy = 'no-referrer';
+                    preload.onload = () => {
+                        if (rec.targetImg === item.imgUrl) rec.img.src = item.imgUrl;
+                    };
+                    preload.src = item.imgUrl;
+                }
+            }
+        }
+
+        let cursor = container.firstElementChild;
+        for (const item of items) {
+            const rec = rowMap.get(item.slug);
+            if (!rec) continue;
+            if (rec.row === cursor) {
+                cursor = cursor.nextElementSibling;
+            } else {
+                container.insertBefore(rec.row, cursor);
+            }
+        }
+    }
+
+    function matchesDrawerQuery(query, name, tags = [], subject = '') {
+        if (!query) return true;
+        const clean = query.startsWith('#') ? query.slice(1) : query;
+        if (!clean) return true;
+        if (String(name || '').toLowerCase().includes(clean)) return true;
+        if (Array.isArray(tags) && tags.some((t) => String(t).toLowerCase().includes(clean))) return true;
+        if (subject && String(subject).toLowerCase().includes(clean)) return true;
+        return false;
+    }
+
+    function renderMvDrawerList() {
+        if (drawerRenderRaf) {
+            cancelAnimationFrame(drawerRenderRaf);
+            drawerRenderRaf = 0;
+        }
+        const activeSlugs = new Set(mvState.tiles.map((t) => t.slug));
+        const query = mvState.searchQuery;
+
+        // Section 1: Open Browser Tabs
+        const uniqueOpenTabs = [];
+        const seenTabSlugs = new Set();
+        if (room) {
+            seenTabSlugs.add(room);
+            uniqueOpenTabs.push({ slug: room, label: roomDisplayName || room, icon: getRoomStatusIcon(), isSelf: true });
+        }
+        for (const info of remoteOpenTabs.values()) {
+            if (!seenTabSlugs.has(info.slug)) {
+                seenTabSlugs.add(info.slug);
+                uniqueOpenTabs.push({ ...info, isSelf: false });
+            }
+        }
+        const filteredOpenTabs = uniqueOpenTabs.filter((tabInfo) => {
+            const statusInfo = resolveEffectiveRoomStatus(tabInfo.slug, iconToStatusString(tabInfo.icon), false);
+            if (mvState.onlyPublic && !statusInfo.streamable && !activeSlugs.has(tabInfo.slug)) return false;
+            return matchesDrawerQuery(query, tabInfo.label);
+        });
+
+        openTabsSection.hidden = filteredOpenTabs.length === 0;
+        followedHdr.style.marginTop = filteredOpenTabs.length > 0 ? '10px' : '2px';
+        if (filteredOpenTabs.length > 0) {
+            const desiredOpenTitle = filteredOpenTabs.length !== uniqueOpenTabs.length
+                ? t('drawer.openTabsFiltered', { shown: filteredOpenTabs.length, total: uniqueOpenTabs.length })
+                : t('drawer.openTabsTitle', { count: uniqueOpenTabs.length });
+            if (openTabsTitleEl.textContent !== desiredOpenTitle) openTabsTitleEl.textContent = desiredOpenTitle;
+            currentUnaddedOpenTabs = filteredOpenTabs.filter((tab) => !activeSlugs.has(tab.slug));
+            openTabsAddAllBtn.hidden = !(currentUnaddedOpenTabs.length > 0 && mvState.tiles.length < MAX_MV_TILES);
+
+            const openItems = filteredOpenTabs.map((tabInfo) => {
+                const statusInfo = resolveEffectiveRoomStatus(tabInfo.slug, iconToStatusString(tabInfo.icon), false);
+                return {
+                    slug: tabInfo.slug,
+                    label: tabInfo.label,
+                    selected: activeSlugs.has(tabInfo.slug),
+                    imgUrl: `https://thumb.live.mmcdn.com/riw/${tabInfo.slug}.jpg`,
+                    subText: `${statusInfo.icon} ${statusInfo.text} · ${tabInfo.isSelf ? t('drawer.thisTab') : t('drawer.openTab')}`,
+                };
+            });
+            syncDrawerRows(openTabsRowsEl, openTabRowMap, openItems);
+        }
+
+        // Section 2: Online Followed Cams
+        const followedItems = [];
+        const seenFollowed = new Set();
+        for (const item of followedRoomsCache) {
+            const slug = String(item.username || '').toLowerCase();
+            if (!slug || seenFollowed.has(slug)) continue;
+            seenFollowed.add(slug);
+            const statusInfo = resolveEffectiveRoomStatus(slug, item.current_show || item.label, item.has_password);
+            const selected = activeSlugs.has(slug);
+            if (mvState.onlyPublic && !statusInfo.streamable && !selected) continue;
+            if (!matchesDrawerQuery(query, item.username, item.tags, item.room_subject)) continue;
+            followedItems.push({
+                slug,
+                label: item.username,
+                selected,
+                showAutoReplaceToggle: true,
+                imgUrl: item.img || `https://thumb.live.mmcdn.com/riw/${slug}.jpg`,
+                subText: `${statusInfo.icon} ${statusInfo.text} · ${t('drawer.viewers', { count: Number(item.num_users || 0).toLocaleString() })}`,
+            });
+        }
+
+        const totalFollowed = followedRoomsCache.length;
+        const desiredFollowedTitle = (mvState.onlyPublic || query) && totalFollowed > 0
+            ? t('drawer.followedFiltered', { shown: followedItems.length, total: totalFollowed })
+            : t('drawer.followedTitle', { count: totalFollowed });
+        if (followedTitleEl.textContent !== desiredFollowedTitle) followedTitleEl.textContent = desiredFollowedTitle;
+
+        const fillTarget = mvState.tiles.length < 4 ? 4 : MAX_MV_TILES;
+        const desiredTopText = t('drawer.fillTo', { target: fillTarget });
+        if (followedTopBtn.textContent !== desiredTopText) followedTopBtn.textContent = desiredTopText;
+        followedTopBtn.hidden = !(totalFollowed > 0 && mvState.tiles.length < MAX_MV_TILES);
+
+        if (totalFollowed === 0) {
+            followedEmptyNote.textContent = t('drawer.emptyFollowed');
+            followedEmptyNote.hidden = false;
+        } else if (followedItems.length === 0) {
+            followedEmptyNote.textContent = t('drawer.emptyFiltered');
+            followedEmptyNote.hidden = false;
+        } else {
+            followedEmptyNote.hidden = true;
+        }
+        syncDrawerRows(followedRowsEl, followedRowMap, followedItems);
+    }
+
+    function pauseUnderlyingSingleRoom() {
+        pausedForMultiView = true;
+        const vid = live?.video || (room ? document.querySelector('#chat-player video, video#chat-player') : null);
+        if (vid) {
+            pausedUnderlying = {
+                video: vid,
+                wasPaused: vid.paused,
+                muted: vid.muted,
+                volume: vid.volume,
+            };
+            vid.muted = true;
+            vid.pause();
+        }
+    }
+
+    function resumeUnderlyingSingleRoom() {
+        pausedForMultiView = false;
+        if (pausedUnderlying?.video?.isConnected) {
+            const { video, wasPaused, muted, volume } = pausedUnderlying;
+            video.muted = muted;
+            video.volume = volume;
+            if (!wasPaused && room && !hasBlockingRoomStatus()) {
+                video.play().catch(() => {});
+            }
+            if (live?.video === video) {
+                live.lastProgress = performance.now();
+                live.stoppedSince = null;
+            }
+        }
+        pausedUnderlying = null;
+    }
+
+    function openMultiView(seedRooms = null, options = {}) {
+        if (!document.body) return;
+        const { fromUrl = false, layout = null, focusedSlug = null, drawerOpen = null } = options;
+        stopPreview();
+        hideCardMvButton();
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!mvRoot.isConnected) document.body.append(mvRoot);
+
+        const wasOpen = mvState.open;
+        if (!wasOpen) {
+            mvOriginRoom = roomFromAddress();
+            const stripped = stripMvParamsFromUrl(location.href);
+            mvReturnUrl = fromUrl && mvOriginRoom ? '/followed-cams/' : stripped;
+            pendingMvHistoryPush = !fromUrl;
+            if (fromUrl) mvPushedHistory = false;
+            pauseUnderlyingSingleRoom();
+        }
+        mvState.open = true;
+        mvRoot.hidden = false;
+
+        const seeds = [];
+        if (Array.isArray(seedRooms)) {
+            seeds.push(...seedRooms);
+        } else {
+            const queued = loadPendingQueue();
+            if (queued.length > 0) {
+                seeds.push(...queued);
+                savePendingQueue([]);
+            }
+            if (room && !seeds.some((s) => s.slug === room)) {
+                seeds.unshift({ slug: room, label: roomDisplayName || room });
+            }
+        }
+
+        suppressMvUrlSync = true;
+        try {
+            for (const item of seeds) {
+                if (mvState.tiles.length >= MAX_MV_TILES) break;
+                addMultiViewTile(item.slug, item.label);
+            }
+        } finally {
+            suppressMvUrlSync = false;
+        }
+
+        if ((layout === 'focus' || layout === 'solo') && mvState.tiles.length >= 2) {
+            mvState.layout = layout;
+            const targetSlug = (focusedSlug && mvState.tiles.some((t) => t.slug === focusedSlug))
+                ? focusedSlug
+                : mvState.tiles[0]?.slug || null;
+            if (targetSlug) {
+                mvState.focusedSlug = targetSlug;
+                mvState.activeSlug = targetSlug;
+            }
+        }
+
+        mvState.drawerBeforeSolo = null;
+        mvState.drawerOpen = typeof drawerOpen === 'boolean'
+            ? drawerOpen
+            : (mvState.layout === 'solo' ? false : mvState.tiles.length < 2);
+        if (mvState.drawerOpen) refreshMvSources();
+        else if (mvState.tiles.length === 0) fetchFollowedOnlineRooms();
+        syncMultiViewStage();
+        if (mvState.layout === 'solo') bumpSoloUiActivity();
+        syncCardBadgesAndBars();
+        syncHudPlacement();
+    }
+
+    function closeMultiView(options = {}) {
+        if (!mvState.open) return;
+        const { fromPopState = false } = options;
+        if (!fromPopState && mvPushedHistory) {
+            mvPushedHistory = false;
+            history.back();
+            return;
+        }
+        mvPushedHistory = false;
+        pendingMvHistoryPush = false;
+        clearSoloUiIdle();
+        for (const tile of mvState.tiles) {
+            destroyTileStream(tile);
+            clearTimeout(tile.volTimer);
+            tile.el.remove();
+        }
+        mvState.tiles = [];
+        mvState.open = false;
+        mvState.layout = 'grid';
+        mvState.drawerOpen = false;
+        mvState.drawerBeforeSolo = null;
+        mvState.activeSlug = null;
+        mvState.focusedSlug = null;
+        mvState.audioSlug = null;
+        mvRoot.hidden = true;
+        mvRoot.removeAttribute('data-layout');
+        mvRoot.removeAttribute('data-drawer-open');
+        hud.removeAttribute('data-mv-solo');
+        followedFetchController?.abort();
+        statusProbeController?.abort();
+        clearHostStateIfOwned();
+
+        if (!fromPopState) {
+            const restoreTarget = mvReturnUrl || '/followed-cams/';
+            if (location.pathname + location.search + location.hash !== restoreTarget) {
+                isUpdatingMvUrl = true;
+                try {
+                    history.replaceState(null, '', restoreTarget);
+                } catch {} finally {
+                    isUpdatingMvUrl = false;
+                }
+            }
+        }
+        mvOriginRoom = null;
+        mvReturnUrl = null;
+
+        resumeUnderlyingSingleRoom();
+        syncCardBadgesAndBars();
+        update();
+        updateList();
+        syncHudPlacement();
+    }
+
+    function syncHudButtons() {
+        const mvOpen = mvState.open;
+        hud.toggleAttribute('data-mv-open', mvOpen);
+        const remoteHost = getRemoteHost();
+        const queue = loadPendingQueue();
+
+        // Single-room buttons (visible in a room when Multi-View is NOT open here)
+        sendMvBtn.hidden = mvOpen || !room;
+        openMvBtn.hidden = mvOpen || !room;
+        if (!mvOpen && room) {
+            if (remoteHost) {
+                const alreadyInRemote = Array.isArray(remoteHost.rooms) && remoteHost.rooms.some((r) => r.slug === room);
+                sendMvBtn.textContent = alreadyInRemote ? t('hud.inMv') : t('hud.sendToMv');
+                sendMvBtn.title = alreadyInRemote
+                    ? t('hud.removeFromRemoteTitle')
+                    : t('hud.sendToRemoteTitle');
+                sendMvBtn.toggleAttribute('data-active', alreadyInRemote);
+            } else {
+                const inQueue = queue.some((q) => q.slug === room);
+                sendMvBtn.textContent = inQueue ? t('hud.inQueue', { count: queue.length }) : t('hud.addToQueue');
+                sendMvBtn.title = t('hud.queueTitle');
+                sendMvBtn.toggleAttribute('data-active', inQueue);
+            }
+            openMvBtn.title = queue.length > 0
+                ? t('hud.openMvQueuedTitle', { count: queue.length })
+                : t('hud.openMvTitle');
+        }
+
+        // Multi-View mode buttons
+        const tileCount = mvState.tiles.length;
+        const isSolo = mvOpen && mvState.layout === 'solo' && tileCount >= 2;
+        hud.toggleAttribute('data-mv-solo', isSolo);
+        mvLayoutBtn.hidden = !mvOpen || tileCount < 2;
+        const gridLabel = tileCount >= 7 ? '3×3 Grid' : (tileCount >= 5 ? '3×2 Grid' : '2×2 Grid');
+        if (isSolo) {
+            mvLayoutBtn.textContent = t('hud.layoutBackToGrid', { grid: gridLabel });
+            mvLayoutBtn.title = t('hud.layoutBackToGridTitle', { grid: gridLabel });
+        } else {
+            mvLayoutBtn.textContent = mvState.layout === 'focus'
+                ? t('hud.layoutFocus', { others: tileCount - 1 })
+                : t('hud.layoutGrid', { grid: gridLabel });
+            mvLayoutBtn.title = t('hud.layoutSwitchTitle', { grid: gridLabel, others: Math.max(1, tileCount - 1) });
+        }
+        mvLayoutBtn.toggleAttribute('data-active', mvState.layout === 'focus' || isSolo);
+
+        mvDrawerBtn.hidden = !mvOpen;
+        mvDrawerBtn.textContent = t('hud.drawerBtn', { count: mvState.tiles.length, max: MAX_MV_TILES });
+        mvDrawerBtn.title = t('hud.drawerBtnTitle');
+        mvDrawerBtn.toggleAttribute('data-active', mvState.drawerOpen);
+
+        mvCloseBtn.hidden = !mvOpen;
+        toggle.hidden = !live || mvOpen;
+        const isFullPageActive = Boolean(live && enabled && !mvOpen);
+        toggleExpandIcon.style.display = isFullPageActive ? 'none' : '';
+        toggleCollapseIcon.style.display = isFullPageActive ? '' : 'none';
+        toggle.toggleAttribute('data-active', isFullPageActive);
+        toggle.title = isFullPageActive
+            ? t('hud.fullPageExitTitle')
+            : t('hud.fullPageEnterTitle');
+    }
+
+    sendMvBtn.addEventListener('click', () => {
+        if (!room) return;
+        sendOrQueueRoom(room, roomDisplayName || room, { allowToggleOff: true });
+        syncHudButtons();
+    });
+    openMvBtn.addEventListener('click', () => openMultiView());
+    listMvBtn.addEventListener('click', () => openMultiView());
+    mvLayoutBtn.addEventListener('click', () => {
+        if (mvState.tiles.length < 2) return;
+        if (mvState.layout === 'solo') {
+            exitMultiViewSolo('grid');
+            return;
+        }
+        mvState.layout = mvState.layout === 'grid' ? 'focus' : 'grid';
+        if (mvState.layout === 'focus' && !mvState.focusedSlug) {
+            mvState.focusedSlug = mvState.activeSlug || mvState.tiles[0]?.slug || null;
+        }
+        syncMultiViewStage();
+    });
+    mvDrawerBtn.addEventListener('click', () => {
+        mvState.drawerOpen = !mvState.drawerOpen;
+        if (mvState.drawerOpen) refreshMvSources();
+        else statusProbeController?.abort();
+        syncMultiViewStage();
+        if (mvState.layout === 'solo') bumpSoloUiActivity();
+    });
+    mvCloseBtn.addEventListener('click', () => closeMultiView());
+    mvRoot.addEventListener('mousemove', bumpSoloUiActivity, { passive: true });
+    mvRoot.addEventListener('pointerdown', bumpSoloUiActivity, { passive: true });
+    hud.addEventListener('mouseenter', bumpSoloUiActivity);
+
+    // Periodic Multi-View stream health, stall recovery & private-show auto-reconnect
+    function checkMultiViewHealth() {
+        announceThisRoomTab(false);
+        if (!mvState.open) return;
+        publishHostState();
+        const now = performance.now();
+        if (mvState.drawerOpen && !document.hidden && now - lastDrawerRefreshAt >= 20000) {
+            refreshMvSources();
+        }
+        for (const tile of [...mvState.tiles]) {
+            const hiddenBySolo = mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug;
+            if (tile.state === 'live' || tile.streamPrepared) {
+                if (!document.hidden && !hiddenBySolo && tile.state === 'live') {
+                    const stats = collectVideoStats(tile.video, tile.hls);
+                    if (stats) {
+                        if (tile.statsLabel.textContent !== stats.compactText) tile.statsLabel.textContent = stats.compactText;
+                        if (tile.statsTip.textContent !== stats.detailText) tile.statsTip.textContent = stats.detailText;
+                        tile.statsPill.toggleAttribute('data-warn', stats.warn);
+                        tile.statsPill.hidden = false;
+                    }
+                    if (now - tile.lastProgress > MV_STALL_MS && now - tile.lastPollAt > 5000) {
+                        checkTileRemoteStatus(tile);
+                    }
+                } else if (document.hidden && now - tile.lastPollAt >= 20000) {
+                    verifyBackgroundTileStatus(tile);
+                }
+            } else {
+                tile.statsPill.hidden = true;
+                if ((tile.state === 'private' || tile.state === 'retry') && now - tile.lastPollAt >= PRIVATE_POLL_MS) {
+                    checkTileRemoteStatus(tile);
+                }
+            }
+            if (mvState.autoReplace && tile.unavailableSince !== null && !tile.autoReplacing) {
+                const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
+                if (now - tile.unavailableSince >= limitMs) {
+                    autoReplaceTileWithFollowed(tile);
+                } else {
+                    refreshTileStatusDisplay(tile, now);
+                }
+            }
+        }
+    }
+
+    let lastMessage = '';
+    function log(...parts) {
+        if (!DEBUG) return;
+        const message = parts.join(' ');
+        if (message === lastMessage) return;
+        lastMessage = message;
+        console.log(`[ChaturGrid] ${Math.round(performance.now())} ms: ${message}`);
+    }
+
+    function roomFromAddress() {
+        const name = ROOM_PATH.exec(location.pathname)?.[1].toLowerCase();
+        return name && !NOT_ROOMS.includes(name) ? name : null;
+    }
+
+    function effectiveRoom() {
+        return mvState.open ? mvOriginRoom : roomFromAddress();
+    }
+
+    const STATUS_NOTIFIER = '.roomStatusNotifier, [data-testid="video-overlay-text"]';
+    const BLOCKING_STATUS_CHILD = [
+        '.roomStatusNotifier__header[data-testid]',
+        '[data-testid="more-rooms-link"]',
+        '[data-testid="spy-on-this-private-show"]',
+        '[data-testid="join-fan-club-link"]',
+        '.roomStatusNotifier__moreRoomsLink',
+        '.roomStatusNotifier__joinShowLink',
+        '.roomStatusNotifier__spyDisabledText',
+        '.roomStatusNotifier__fanClubJoinLink',
+    ].join(', ');
+    const OFFLINE_NOTICE = '[data-testid="offline-room-notice"], [data-testid="offline-content-container"], .offlineRoomNotice';
+    const PRIVATE_STATUS_CHILD = [
+        '.roomStatusNotifier__header[data-testid="private-show-in-progress"]',
+        '.roomStatusNotifier__header[data-testid="cam-is-hidden"]',
+        '[data-testid="spy-on-this-private-show"]',
+        '[data-testid="join-fan-club-link"]',
+        '.roomStatusNotifier__joinShowLink',
+        '.roomStatusNotifier__spyDisabledText',
+        '.roomStatusNotifier__fanClubJoinLink',
+    ].join(', ');
+    const PASSWORD_PROMPT = '[data-testid="room-password-submit-btn"], [data-testid="room-password-input"]';
+    const QUALITY_ITEM = '.vjs-menu-button:not(.vjs-descriptions-button):not(.vjs-subs-caps-button):not(.vjs-chapters-button):not(.vjs-audio-button) .vjs-menu-item';
+    const QUALITY_LABEL = /^(\d+)p(\d+)?$/i;
+    const BITRATE_LABEL = /^(\d+(?:\.\d+)?)kbps$/i;
+    const STATUS_PREFIX_RE = /^(?:(?:(?:🟢|🔒|🟡|⏸️|🔴)\d*)+|⊞)\s+/u;
+
+    let roomDisplayName = null;
+    let initialDossierRoom = undefined;
+    let initialDossierStatus = null;
+    let lastSiteTitle = '';
+    let wakingUntil = -Infinity;
+    let waitingAfterPrivate = false;
+    let polledRoomStatus = null;
+    let publicSince = null;
+    let nudgedAfterPrivate = false;
+    let lastPrivatePollAt = -Infinity;
+    let privatePollController = null;
+    const clickedQualityItems = new WeakSet();
+
+    function resetPrivateWatch() {
+        waitingAfterPrivate = false;
+        polledRoomStatus = null;
+        publicSince = null;
+        nudgedAfterPrivate = false;
+        lastPrivatePollAt = -Infinity;
+        privatePollController?.abort();
+        privatePollController = null;
+    }
+
+    // Also false for elements that are no longer part of the page.
+    function isVisible(element) {
+        return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    }
+
+    function anyVisible(root, selector) {
+        for (const el of root.querySelectorAll(selector)) {
+            if (isVisible(el)) return true;
+        }
+        return false;
+    }
+
+    function isHiddenBySite(video) {
+        return Boolean(video.closest('.vjs-hidden, [hidden]'));
+    }
+
+    // True when Chaturbate's status overlay displays a non-streaming room state
+    // (Offline, Private Show, Away, Hidden, Password Protected), but false during
+    // showConnectingStatus() which clears header[data-testid] and hides action links.
+    function hasBlockingRoomStatus() {
+        const notifier = document.querySelector(STATUS_NOTIFIER);
+        if (!notifier || !isVisible(notifier)) return false;
+        if (notifier.querySelector('.roomStatusNotifier__header[data-testid]')) return true;
+        return anyVisible(notifier, BLOCKING_STATUS_CHILD);
+    }
+
+    function parseQualityScore(label) {
+        const res = QUALITY_LABEL.exec(label);
+        if (res) return Number(res[1]) * 1000 + Number(res[2] || 30);
+        const br = BITRATE_LABEL.exec(label);
+        if (br) return Number(br[1]);
+        return -1;
+    }
+
+    function enforceHighestQuality() {
+        if (!room) return;
+        const player = document.querySelector('#chat-player');
+        if (!player) return;
+        let bestItem = null;
+        let bestScore = -1;
+        for (const item of player.querySelectorAll(QUALITY_ITEM)) {
+            const label = (item.querySelector('.vjs-menu-item-text') || item).textContent.trim();
+            const score = parseQualityScore(label);
+            if (score > bestScore) {
+                bestScore = score;
+                bestItem = item;
+            }
+        }
+        if (bestItem && !bestItem.classList.contains('vjs-selected') && !clickedQualityItems.has(bestItem)) {
+            clickedQualityItems.add(bestItem);
+            log('selecting highest quality:', (bestItem.querySelector('.vjs-menu-item-text') || bestItem).textContent.trim());
+            bestItem.click();
+        }
+    }
+
+    function hasPreparedStream() {
+        if (!document.hidden && performance.now() >= wakingUntil) return false;
+        const video = document.querySelector('#chat-player video, video#chat-player');
+        if (!video || !isVisible(video) || isHiddenBySite(video) || video.ended || video.error) return false;
+        return Boolean((video.currentSrc || video.srcObject) && !CLIP_URL.test(video.currentSrc));
+    }
+
+    function readInitialDossierStatus() {
+        if (!room) return null;
+        if (initialDossierRoom === undefined) {
+            for (const script of document.scripts) {
+                const text = script.textContent;
+                if (!text || !text.includes('initialRoomDossier')) continue;
+                const raw = /initialRoomDossier\s*=\s*"((?:\\.|[^"\\])*)"/.exec(text)?.[1];
+                initialDossierRoom = room;
+                if (raw) {
+                    try {
+                        const dossier = JSON.parse(JSON.parse(`"${raw}"`));
+                        const dSlug = dossier?.broadcaster_username?.toLowerCase();
+                        const dUid = String(dossier?.broadcaster_uid || dossier?.room_uid || '').trim().toUpperCase();
+                        if (dSlug && dUid) registerRoomUid(dSlug, dUid);
+                        if (dSlug === room) {
+                            initialDossierStatus = String(dossier.room_status || '').toLowerCase();
+                        }
+                    } catch {}
+                }
+                break;
+            }
+        }
+        return initialDossierRoom === room ? initialDossierStatus : null;
+    }
+
+    function isOfflineDomState() {
+        const notifier = document.querySelector(STATUS_NOTIFIER);
+        const notifierShown = Boolean(notifier && isVisible(notifier));
+        return Boolean((notifierShown && notifier.querySelector('.roomStatusNotifier__header[data-testid="room-offline"]'))
+            || anyVisible(document, OFFLINE_NOTICE));
+    }
+
+    function isPrivateOrHiddenDomState() {
+        if (anyVisible(document, PASSWORD_PROMPT)) return false;
+        const notifier = document.querySelector(STATUS_NOTIFIER);
+        if (notifier && isVisible(notifier)) {
+            if (notifier.querySelector('.roomStatusNotifier__header[data-testid="private-show-in-progress"], .roomStatusNotifier__header[data-testid="cam-is-hidden"]')
+                || anyVisible(notifier, PRIVATE_STATUS_CHILD)) {
+                return true;
+            }
+            return false;
+        }
+        if (!notifier && !document.querySelector('#chat-player')) {
+            const status = readInitialDossierStatus();
+            return status === 'private' || status === 'hidden';
+        }
+        return false;
+    }
+
+    function isUserTyping() {
+        const el = document.activeElement;
+        if (!el) return false;
+        if (el.matches('input, textarea')) return el.value.trim().length > 0;
+        if (el.isContentEditable) return el.textContent.trim().length > 0;
+        return false;
+    }
+
+    function canAutoReloadRoom(targetRoom) {
+        try {
+            const key = `fpv-reconnect:${targetRoom}`;
+            const prev = Number(sessionStorage.getItem(key) || 0);
+            if (Date.now() - prev < RECONNECT_COOLDOWN_MS) return false;
+            sessionStorage.setItem(key, String(Date.now()));
+            return true;
+        } catch {
+            return true;
+        }
+    }
+
+    function checkPrivateReconnect() {
+        if (!room || live) {
+            if (live) resetPrivateWatch();
+            return;
+        }
+        if (isOfflineDomState()) {
+            resetPrivateWatch();
+            return;
+        }
+        if (isPrivateOrHiddenDomState()) {
+            waitingAfterPrivate = true;
+        }
+        if (!waitingAfterPrivate) return;
+
+        const now = performance.now();
+        if (polledRoomStatus === 'public' && publicSince !== null) {
+            if (document.hidden && hasPreparedStream() && !hasBlockingRoomStatus()) {
+                log('background stream already prepared after private show');
+                resetPrivateWatch();
+                updateTitle();
+                return;
+            }
+            if (now - publicSince >= PRIVATE_RECONNECT_GRACE_MS) {
+                const video = document.querySelector('#chat-player video, video#chat-player');
+                if (!nudgedAfterPrivate && video && !hasBlockingRoomStatus() && !isHiddenBySite(video)
+                    && (video.currentSrc || video.srcObject)) {
+                    nudgedAfterPrivate = true;
+                    log('nudging video.play() after private show');
+                    video.play().catch(() => {});
+                    setTimeout(checkPrivateReconnect, 2500);
+                    return;
+                }
+                if (isUserTyping()) {
+                    log('deferring private-show auto-reconnect while user is typing');
+                    return;
+                }
+                if (canAutoReloadRoom(room)) {
+                    log('auto-reloading stuck room after private show:', room);
+                    resetPrivateWatch();
+                    location.reload();
+                }
+                return;
+            }
+        }
+
+        if (privatePollController || now - lastPrivatePollAt < PRIVATE_POLL_MS) return;
+        lastPrivatePollAt = now;
+        const targetRoom = room;
+        const controller = new AbortController();
+        privatePollController = controller;
+        fetchRoomStreamInfo(targetRoom, controller.signal)
+            .then((data) => {
+                if (privatePollController === controller) privatePollController = null;
+                if (controller.signal.aborted || room !== targetRoom || live) return;
+                const status = String(data?.room_status || '').toLowerCase();
+                polledRoomStatus = status || null;
+                if (status === 'offline') {
+                    waitingAfterPrivate = false;
+                    publicSince = null;
+                    updateTitle();
+                    return;
+                }
+                if (data?.success && status === 'public' && data.url) {
+                    if (publicSince === null) {
+                        publicSince = performance.now();
+                        log('private show ended (room is public), waiting for player or auto-reconnect');
+                        updateTitle();
+                        setTimeout(checkPrivateReconnect, PRIVATE_RECONNECT_GRACE_MS + 50);
+                    }
+                } else {
+                    publicSince = null;
+                    nudgedAfterPrivate = false;
+                }
+            })
+            .catch(() => {
+                if (privatePollController === controller) privatePollController = null;
+            });
+    }
+
+    function getRoomStatusIcon() {
+        if (live && !hasBlockingRoomStatus()) {
+            return live.pausedByUser ? '⏸️' : '🟢';
+        }
+        if (polledRoomStatus === 'offline') return '🔴';
+        if (polledRoomStatus === 'public' && publicSince !== null) return '🟡';
+        const notifier = document.querySelector(STATUS_NOTIFIER);
+        const notifierShown = Boolean(notifier && isVisible(notifier));
+        if ((notifierShown && notifier.querySelector('.roomStatusNotifier__header[data-testid="room-offline"]'))
+            || anyVisible(document, OFFLINE_NOTICE)) {
+            return '🔴';
+        }
+        if (anyVisible(document, PASSWORD_PROMPT)) return '🔒';
+        if (notifierShown) {
+            if (notifier.querySelector('.roomStatusNotifier__header[data-testid="private-show-in-progress"], .roomStatusNotifier__header[data-testid="cam-is-hidden"]')
+                || anyVisible(notifier, PRIVATE_STATUS_CHILD)) {
+                return '🔒';
+            }
+            const headerText = notifier.querySelector('.roomStatusNotifier__header')?.textContent || '';
+            if (/password|passwort/i.test(headerText)) return '🔒';
+            return '🟡';
+        }
+        // In background tabs Chromium defers muted video playback until the tab is focused,
+        // so timeupdate does not fire yet even though Chaturbate has loaded the live stream.
+        if (hasPreparedStream()) return '🟢';
+        // Before Chaturbate's lazy SPAPage bundle finishes mounting #chat-player in a
+        // low-priority background tab, read the server-rendered initialRoomDossier status.
+        if (!notifier && !document.querySelector('#chat-player')) {
+            const status = readInitialDossierStatus();
+            if (status === 'offline') return '🔴';
+            if (status === 'private' || status === 'hidden' || status === 'password protected') return '🔒';
+            if (status === 'public') return '🟢';
+        }
+        return '🟡';
+    }
+
+    function extractRoomName(text) {
+        if (!text || !room) return null;
+        for (const match of text.matchAll(/\w+/g)) {
+            if (match[0].toLowerCase() === room) return match[0];
+        }
+        return null;
+    }
+
+    function captureSiteTitle() {
+        for (const titleEl of document.querySelectorAll('head > title')) {
+            const raw = titleEl.textContent;
+            if (!raw || STATUS_PREFIX_RE.test(raw)) continue;
+            if (!room) {
+                lastSiteTitle = raw;
+            } else {
+                roomDisplayName = extractRoomName(raw) || roomDisplayName;
+            }
+        }
+        if (room && !roomDisplayName) {
+            const metaTitle = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]')?.content;
+            roomDisplayName = extractRoomName(metaTitle) || roomDisplayName;
+        }
+    }
+
+    function getTileStatusIcon(tile) {
+        if (tile.state === 'live' || (document.hidden && tile.streamPrepared && tile.state === 'connecting')) return '🟢';
+        if (tile.state === 'private' || tile.state === 'locked') return '🔒';
+        if (tile.state === 'offline' || tile.state === 'error') return '🔴';
+        return '🟡';
+    }
+
+    function getMultiViewTabTitle() {
+        const mvName = t('title.mv');
+        const count = mvState.tiles.length;
+        if (!count) return `⊞ ${mvName}`;
+        const icons = mvState.tiles.map(getTileStatusIcon);
+        if (count <= 4) return `${icons.join('')} ${mvName}`;
+        const totals = new Map();
+        for (const ic of icons) totals.set(ic, (totals.get(ic) || 0) + 1);
+        const summary = ['🟢', '🟡', '🔒', '🔴']
+            .filter((ic) => totals.has(ic))
+            .map((ic) => `${ic}${totals.get(ic)}`)
+            .join('');
+        return `${summary} ${mvName}`;
+    }
+
+    function updateTitle() {
+        // Wait until the HTML parser has created <head><title> so we do not prepend a
+        // synthetic <title> ahead of the server's <title> at document-start.
+        if (!document.querySelector('head > title') && document.readyState === 'loading') return;
+        captureSiteTitle();
+        if (mvState.open) {
+            const mvTitle = getMultiViewTabTitle();
+            if (document.title !== mvTitle) document.title = mvTitle;
+            return;
+        }
+        if (!room) {
+            if (STATUS_PREFIX_RE.test(document.title) && lastSiteTitle) {
+                document.title = lastSiteTitle;
+            }
+            return;
+        }
+        const desired = `${getRoomStatusIcon()} ${roomDisplayName || room}`;
+        if (document.title !== desired) {
+            document.title = desired;
+        }
+    }
+
+    function getDecodedFrames(video) {
+        const total = video.getVideoPlaybackQuality?.().totalVideoFrames;
+        return Number.isFinite(total) ? total : null;
+    }
+
+    function resetVideoProgress(video) {
+        progressByVideo.delete(video);
+    }
+
+    function recordVideoProgress(video, now) {
+        const time = video.currentTime;
+        const frames = getDecodedFrames(video);
+        const prev = progressByVideo.get(video);
+        if (!prev || time < prev.time || (frames !== null && prev.frames !== null && frames < prev.frames)) {
+            progressByVideo.set(video, { time, frames, since: now });
+            return { advanced: false, continuousMs: 0 };
+        }
+        const timeAdvanced = time > prev.time;
+        // In visible tabs require actual decoded video frames to advance so a frozen
+        // picture cannot stay alive on spurious timeupdate events. In hidden tabs
+        // Chromium suspends video frame decoding while playback continues.
+        const framesAdvanced = frames !== null && prev.frames !== null ? frames > prev.frames : timeAdvanced;
+        const advanced = document.hidden ? timeAdvanced : (timeAdvanced && framesAdvanced);
+        if (!advanced) return { advanced: false, continuousMs: 0 };
+        const since = now - (prev.lastAdvance ?? prev.since) > STALLED_MS * 2 ? now : prev.since;
+        progressByVideo.set(video, { time, frames, since, lastAdvance: now });
+        return { advanced: true, continuousMs: now - since };
+    }
+
+    function isRoomVideo(video) {
+        return isVisible(video)
+            && !isHiddenBySite(video)
+            && !video.closest('a, .RoomCard, #roomlist_root')
+            && (video.closest('#chat-player') || video.offsetWidth >= MIN_VIDEO_WIDTH)
+            && !CLIP_URL.test(video.currentSrc);
+    }
+
+    function isGone(state, now = performance.now()) {
+        if (pausedForMultiView || mvState.open) return false;
+        const { video, lastProgress, pausedByUser } = state;
+        if (video.ended || !isVisible(video) || hasBlockingRoomStatus()) return 'status';
+        if (isHiddenBySite(video)) {
+            state.hiddenSince ??= now;
+            if (now - state.hiddenSince > HIDDEN_PLAYER_LIMIT_MS) return 'hidden';
+        } else {
+            state.hiddenSince = null;
+        }
+        if (video.readyState === HTMLMediaElement.HAVE_NOTHING || (!video.currentSrc && !video.srcObject) || (video.paused && !pausedByUser)) {
+            state.stoppedSince ??= now;
+            if (now - state.stoppedSince > BLACK_LIMIT_MS) return 'stopped';
+        } else {
+            state.stoppedSince = null;
+        }
+        // Browsers slow down hidden tabs, a standstill means nothing there.
+        if (pausedByUser || document.hidden) return false;
+        const hasPicture = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+        return now - lastProgress > (hasPicture ? FROZEN_LIMIT_MS : BLACK_LIMIT_MS) ? 'stalled' : false;
+    }
+
+    // Brings the state in line with address and stream. Safe to call at any time.
+    function update() {
+        const current = effectiveRoom();
+        if (current !== room) {
+            log('room', room, '->', current);
+            previous = live?.video ?? null;
+            room = current;
+            roomDisplayName = null;
+            initialDossierRoom = undefined;
+            initialDossierStatus = null;
+            enabled = true;
+            live = null;
+            stalledInRoom = false;
+            lastInput = -Infinity;
+            resetPrivateWatch();
+        }
+        if (previous && (!room || !previous.isConnected)) previous = null;
+        if (hasBlockingRoomStatus()) stalledInRoom = false;
+        if (live) {
+            const reason = isGone(live);
+            if (reason) {
+                log('stream gone:', reason);
+                stalledInRoom = reason === 'stalled';
+                live = null;
+            }
+        }
+        checkPrivateReconnect();
+        render();
+        syncObservers();
+        updateTitle();
+    }
+
+    // Explicit longhand inline !important styles beat any #id !important or
+    // inline site/Video.js sizing (e.g. padding-top / height: auto on portrait
+    // streams) while saving/restoring original inline styles losslessly.
+    const SHARED_STYLE = {
+        display: 'block',
+        top: '0px',
+        right: '0px',
+        bottom: '0px',
+        left: '0px',
+        width: '100%',
+        height: '100%',
+        'min-width': '0px',
+        'min-height': '0px',
+        'max-width': 'none',
+        'max-height': 'none',
+        'aspect-ratio': 'auto',
+        'margin-top': '0px',
+        'margin-right': '0px',
+        'margin-bottom': '0px',
+        'margin-left': '0px',
+        'padding-top': '0px',
+        'padding-right': '0px',
+        'padding-bottom': '0px',
+        'padding-left': '0px',
+        'border-top-width': '0px',
+        'border-right-width': '0px',
+        'border-bottom-width': '0px',
+        'border-left-width': '0px',
+        'box-sizing': 'border-box',
+        transform: 'none',
+        translate: 'none',
+        scale: 'none',
+        rotate: 'none',
+        'clip-path': 'none',
+    };
+    const CONTAINER_STYLE = {
+        ...SHARED_STYLE,
+        position: 'fixed',
+        overflow: 'hidden',
+        'z-index': '999',
+        'background-color': 'rgb(0, 0, 0)',
+    };
+    const VIDEO_STYLE = {
+        ...SHARED_STYLE,
+        position: 'absolute',
+        'margin-top': 'auto',
+        'margin-right': 'auto',
+        'margin-bottom': 'auto',
+        'margin-left': 'auto',
+        'object-fit': 'contain',
+        'object-position': 'center',
+        'background-color': 'transparent',
+        'z-index': '2147483647',
+    };
+
+    function saveStyle(el, props) {
+        const saved = {};
+        for (const prop of Object.keys(props)) {
+            saved[prop] = [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)];
+        }
+        return saved;
+    }
+
+    function applyStyle(el, props) {
+        for (const [prop, val] of Object.entries(props)) {
+            if (el.style.getPropertyValue(prop) !== val || el.style.getPropertyPriority(prop) !== 'important') {
+                el.style.setProperty(prop, val, 'important');
+            }
+        }
+    }
+
+    function restoreStyle(el, saved) {
+        for (const [prop, [val, prio]] of Object.entries(saved)) {
+            if (val) el.style.setProperty(prop, val, prio);
+            else el.style.removeProperty(prop);
+        }
+    }
+
+    const VIDEO_SAVE_PROPS = { ...VIDEO_STYLE, filter: '' };
+
+    function enforceLayout() {
+        if (!shown) return;
+        if (document.fullscreenElement === shown.video) {
+            applyVideoFilter(shown.video, room);
+            return;
+        }
+        const hasDims = shown.video.videoWidth > 0 && shown.video.videoHeight > 0;
+        const ar = hasDims ? shown.video.videoWidth / shown.video.videoHeight : 0;
+        applyStyle(shown.container, CONTAINER_STYLE);
+        applyStyle(shown.video, hasDims ? {
+            ...VIDEO_STYLE,
+            width: `min(100vw, calc(100vh * ${ar}))`,
+            height: `min(100vh, calc(100vw / ${ar}))`,
+        } : VIDEO_STYLE);
+        applyVideoFilter(shown.video, room);
+    }
+
+    let observedContainer = null;
+    let observedNotifier = null;
+    let observedTitleEl = null;
+
+    const statusObserver = new MutationObserver(() => {
+        update();
+        if (live && isHiddenBySite(live.video)) {
+            setTimeout(update, HIDDEN_PLAYER_LIMIT_MS + 50);
+        }
+    });
+
+    const titleObserver = new MutationObserver(() => {
+        updateTitle();
+    });
+
+    function syncObservers() {
+        const nextContainer = shown?.container ?? (room ? document.querySelector('#chat-player') : null);
+        const nextNotifier = room ? document.querySelector(STATUS_NOTIFIER) : null;
+        if (nextContainer !== observedContainer || nextNotifier !== observedNotifier) {
+            statusObserver.disconnect();
+            observedContainer = nextContainer;
+            observedNotifier = nextNotifier;
+            if (observedContainer) {
+                statusObserver.observe(observedContainer, {
+                    attributes: true,
+                    subtree: true,
+                    attributeFilter: ['class', 'hidden', 'src'],
+                });
+            }
+            if (observedNotifier) {
+                statusObserver.observe(observedNotifier, {
+                    attributes: true,
+                    subtree: true,
+                    attributeFilter: ['style', 'class', 'data-testid'],
+                });
+            }
+        }
+        const nextTitleEl = document.querySelector('head > title');
+        if (nextTitleEl !== observedTitleEl) {
+            titleObserver.disconnect();
+            observedTitleEl = nextTitleEl;
+            if (observedTitleEl) {
+                titleObserver.observe(observedTitleEl, { childList: true, characterData: true, subtree: true });
+            }
+        }
+    }
+
+    function render() {
+        const video = live && enabled ? live.video : null;
+        if (shown && (shown.video !== video || shown.container !== video.parentElement)) {
+            const oldVideo = shown.video;
+            const oldContainer = shown.container;
+            oldContainer.removeAttribute(ATTRIBUTE);
+            restoreStyle(oldContainer, shown.containerStyle);
+            restoreStyle(oldVideo, shown.videoStyle);
+            oldVideo.controls = shown.controls;
+            shown = null;
+            syncObservers();
+            if (!live && document.fullscreenElement
+                && (document.fullscreenElement === oldVideo || oldContainer.contains(document.fullscreenElement))) {
+                document.exitFullscreen?.().catch(() => {});
+            }
+            window.dispatchEvent(new Event('resize'));
+        }
+        if (video && !shown && video.parentElement) {
+            if (!style?.isConnected) style = GM_addStyle(CSS);
+            const container = video.parentElement;
+            shown = {
+                video,
+                container,
+                controls: video.controls,
+                containerStyle: saveStyle(container, CONTAINER_STYLE),
+                videoStyle: saveStyle(video, VIDEO_SAVE_PROPS),
+            };
+            container.setAttribute(ATTRIBUTE, '');
+            video.controls = true;
+            syncObservers();
+        }
+        if (shown) enforceLayout();
+        syncHudPlacement();
+    }
+
+    function syncHudPlacement() {
+        syncHudButtons();
+        const showHud = Boolean(live || isMultiViewOpen() || room);
+        toggle.hidden = !live || isMultiViewOpen();
+        if (!showHud || !document.body) {
+            filterPanel.hidden = true;
+            hud.remove();
+            filterPanel.remove();
+            return;
+        }
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!hud.isConnected) document.body.append(hud);
+        if (!filterPanel.isConnected) document.body.append(filterPanel);
+        syncFilterUi();
+    }
+
+    function onProgress({ target: video }) {
+        // The event also fires when a player is reset; only advancing frames count.
+        if (video.classList.contains('fpv-preview') || video.classList.contains('fpv-mv-video') || mvState.open) return;
+        update();
+        if (video.paused || video.ended || video.seeking
+            || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return;
+        const now = performance.now();
+        const { advanced, continuousMs } = recordVideoProgress(video, now);
+        if (!advanced) return;
+        if (live?.video === video) {
+            live.lastProgress = now;
+            live.hiddenSince = null;
+            live.stoppedSince = null;
+            stalledInRoom = false;
+            return;
+        }
+        if (!room || hasBlockingRoomStatus()) return;
+        if (!isRoomVideo(video)) {
+            log('video ignored, width', video.offsetWidth, 'visible', isVisible(video),
+                'in link', !!video.closest('a'), 'clip', CLIP_URL.test(video.currentSrc));
+            return;
+        }
+        if (stalledInRoom && continuousMs < RECOVERY_MS) return;
+        if (live && !canTakeOver(now)) return;
+        log(live ? 'other video takes over' : 'stream found');
+        stalledInRoom = false;
+        live = { video, lastProgress: now, pausedByUser: false, hiddenSince: null, stoppedSince: null };
+        if (video !== previous) previous = null;
+        render();
+        enforceHighestQuality();
+        updateTitle();
+    }
+
+    // The site may replace its player while a room is loading. The new one must
+    // not have to wait until the old one has timed out.
+    function canTakeOver(now) {
+        if (live.video === previous) return true;
+        if (live.pausedByUser) return false;
+        return live.video.paused || live.video.ended || now - live.lastProgress > STALLED_MS;
+    }
+
+    // Media events do not bubble, but they can be captured on the document. That
+    // covers every player, no matter when the site creates it.
+    document.addEventListener('timeupdate', onProgress, true);
+    document.addEventListener('fullscreenchange', enforceLayout);
+    for (const type of ['loadedmetadata', 'canplay', 'resize']) {
+        document.addEventListener(type, ({ target }) => {
+            if (shown && target === shown.video) enforceLayout();
+            if (type !== 'resize' && target?.tagName === 'VIDEO') enforceHighestQuality();
+        }, true);
+    }
+
+    document.addEventListener('pause', ({ target }) => {
+        // Without a click on the video or a key press, the site stopped it. Any other
+        // click does not count, above all not the one on the link to this room.
+        if (target !== live?.video || pausedForMultiView || mvState.open) return;
+        const now = performance.now();
+        live.pausedByUser = now - lastInput < USER_INPUT_MS
+            && now - live.lastProgress <= STALLED_MS * 2
+            && !isHiddenBySite(target)
+            && !hasBlockingRoomStatus();
+        log('paused by', live.pausedByUser ? 'user' : 'site');
+        update();
+        if (live && !live.pausedByUser) setTimeout(update, BLACK_LIMIT_MS + 50);
+    }, true);
+
+    function isOnVideo({ clientX, clientY }, video) {
+        const { left, right, top, bottom } = video.getBoundingClientRect();
+        return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+    }
+
+    document.addEventListener('volumechange', ({ target }) => {
+        if (target?.tagName === 'VIDEO' && !target.muted && pendingAudioVideos.has(target)) {
+            applyAudioFilter(target, pendingAudioVideos.get(target), { fromUserGesture: true });
+        }
+    }, true);
+
+    for (const type of ['pointerdown', 'pointerup', 'keydown', 'keyup']) {
+        document.addEventListener(type, (event) => {
+            if ((type === 'pointerdown' || type === 'keydown')
+                && (sharedAudioCtx?.state === 'suspended' || pendingAudioVideos.size > 0)) {
+                ensureAudioContext();
+                flushPendingAudioVideos();
+            }
+            if (type === 'pointerdown' && !filterPanel.hidden
+                && !filterPanel.contains(event.target) && !filterBtn.contains(event.target)) {
+                filterPanel.hidden = true;
+                syncFilterUi();
+            }
+            if (type === 'keydown' && event.key === 'Escape') {
+                if (!filterPanel.hidden) {
+                    filterPanel.hidden = true;
+                    syncFilterUi();
+                    return;
+                }
+                if (singleRoomStatsOpen && !mvState.open) {
+                    singleRoomStatsOpen = false;
+                    updateSingleRoomStatsOsd();
+                    return;
+                }
+                if (mvState.open && mvState.drawerOpen) {
+                    mvState.drawerOpen = false;
+                    syncMultiViewStage();
+                    if (mvState.layout === 'solo') bumpSoloUiActivity();
+                    return;
+                }
+                if (mvState.open && mvState.layout === 'solo') {
+                    exitMultiViewSolo('grid');
+                    return;
+                }
+            }
+            if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
+                && mvState.open && mvState.layout === 'solo'
+                && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                event.preventDefault();
+                stepMultiViewSolo(event.key === 'ArrowRight' ? 1 : -1);
+                return;
+            }
+            if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
+                && event.code === 'KeyI' && room && !mvState.open
+                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                singleRoomStatsOpen = !singleRoomStatsOpen;
+                updateSingleRoomStatsOsd();
+                return;
+            }
+            if (!live || isMultiViewOpen() || hud.contains(event.target) || filterPanel.contains(event.target)) return;
+            if (type.startsWith('key')) {
+                if (event.target.isContentEditable || event.target.closest('input, textarea, select')) return;
+                if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
+            } else if (!isOnVideo(event, live.video)) return;
+            lastInput = performance.now();
+        }, true);
+    }
+
+    document.addEventListener('play', ({ target }) => {
+        if (target !== live?.video) return;
+        const wasPausedByUser = live.pausedByUser;
+        live.pausedByUser = false;
+        live.stoppedSince = null;
+        if (wasPausedByUser) live.lastProgress = performance.now();
+        updateTitle();
+    }, true);
+
+    document.addEventListener('loadstart', ({ target }) => {
+        if (target?.tagName === 'VIDEO') resetVideoProgress(target);
+    }, true);
+
+    document.addEventListener('emptied', ({ target }) => {
+        if (target?.tagName === 'VIDEO') resetVideoProgress(target);
+        if (target === previous) previous = null;    // reused for the new room
+        if (target === live?.video) {
+            live.pausedByUser = false;
+            update();
+            if (live) setTimeout(update, BLACK_LIMIT_MS + 50);
+        }
+    }, true);
+
+    for (const type of ['ended', 'error']) {
+        document.addEventListener(type, ({ target }) => {
+            if (target !== live?.video) return;
+            update();
+            if (live) setTimeout(update, BLACK_LIMIT_MS + 50);
+        }, true);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            stopPreview();
+            updateTitle();
+            return;
+        }
+        const now = performance.now();
+        wakingUntil = now + TAB_WAKE_GRACE_MS;
+        if (mvState.open) {
+            for (const tile of mvState.tiles) {
+                tile.lastProgress = now;
+                if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
+                    tile.video.play().catch(() => {});
+                }
+            }
+            updateTitle();
+            return;
+        }
+        update();
+        if (live) {
+            live.lastProgress = Math.min(
+                now,
+                Math.max(live.lastProgress, now - FROZEN_LIMIT_MS + TAB_WAKE_GRACE_MS)
+            );
+            setTimeout(update, TAB_WAKE_GRACE_MS + 50);
+        } else if (room && !hasBlockingRoomStatus()) {
+            const bgVideo = document.querySelector('#chat-player video, video#chat-player');
+            if (bgVideo && !isHiddenBySite(bgVideo) && (bgVideo.currentSrc || bgVideo.srcObject) && bgVideo.paused) {
+                bgVideo.play().catch(() => {});
+            }
+            setTimeout(update, TAB_WAKE_GRACE_MS + 50);
+        }
+    });
+
+    // Reacts at once to page changes; the interval covers browsers without this
+    // API and streams that stop without any event.
+    function checkPage() {
+        if (isUpdatingMvUrl) return;
+        tryBootMultiViewFromUrl();
+        updateList();
+        update();
+        enforceHighestQuality();
+        checkMultiViewHealth();
+        updateSingleRoomStatsOsd();
+    }
+    window.addEventListener('popstate', () => {
+        if (isUpdatingMvUrl) return;
+        const spec = parseMultiViewFromUrl();
+        if (mvState.open && !spec) {
+            closeMultiView({ fromPopState: true });
+            return;
+        }
+        if (!mvState.open && spec && document.body) {
+            openMultiView(spec.rooms, {
+                fromUrl: true,
+                layout: spec.layout,
+                focusedSlug: spec.focusedSlug,
+                drawerOpen: spec.drawerOpen,
+            });
+            return;
+        }
+        checkPage();
+    });
+    window.navigation?.addEventListener('currententrychange', () => {
+        if (!isUpdatingMvUrl) checkPage();
+    });
+    document.addEventListener('DOMContentLoaded', checkPage, { once: true });
+    checkPage();
+    setInterval(checkPage, CHECK_INTERVAL_MS);
+})();

@@ -1,0 +1,24 @@
+# ChaturGrid
+
+A userscript for Chaturbate that adds distraction-free full-page playback and a URL-persistent Multi-View grid for up to 9 live streams in a single tab.
+
+## Key Features
+
+- Full-page video playback in room tabs with automatic highest stream quality and private-show auto-reconnect
+- Multi-View split-screen supporting up to 9 streams (2x2, 3x2, 3x3 grid, 1+N focus layout, and temporary Solo full-window view)
+- Live URL state persistence for active rooms, focus/solo layout, and sidebar state across reloads
+- Cross-tab room sending and room card selection without needing to follow a broadcaster
+- Drag-and-drop tile swapping and drag-to-replace directly from the stream list
+- Live stream sidebar with real-time status verification, search/tag filter, Public-only toggle, and optional Auto-Replace with per-channel exclusions
+- Per-room video (brightness, contrast, saturation) and Web Audio (Stereo, Mono, Left/Right, dynamics compressor) presets bound to immutable broadcaster account IDs, with JSON export/import backup
+- Live stream quality stats (resolution, FPS, bitrate, buffer, dropped frames) on hover in Multi-View or via `I` in single rooms
+- Live tab-title status indicators and room list enhancements (resizable cards, live hover previews, private shows sorted to the end on followed cams)
+
+## Installation
+
+1. Install [Violentmonkey](https://violentmonkey.github.io/) or [Tampermonkey](https://www.tampermonkey.net/).
+2. Install [`ChaturGrid.user.js`](https://raw.githubusercontent.com/Pheromir/ChaturGrid/main/ChaturGrid.user.js).
+
+## License
+
+MIT License. See [LICENSE](LICENSE). Inspired by the original Chaturbate Full Page Video userscript, completely rewritten from scratch.
