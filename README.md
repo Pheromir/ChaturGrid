@@ -2,6 +2,8 @@
 
 A userscript for Chaturbate that adds distraction-free full-page playback and a URL-persistent Multi-View grid for up to 9 live streams in a single tab.
 
+![ChaturGrid Multi-View](assets/multiview-mockup.png)
+
 ## Key Features
 
 - Full-page video playback in room tabs with automatic highest stream quality and private-show auto-reconnect
