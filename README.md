@@ -15,7 +15,7 @@ A userscript for Chaturbate that adds distraction-free full-page playback and a 
 - Per-room video (brightness, contrast, saturation), transform (zoom, fill/crop, horizontal flip, 90-degree rotation), and Web Audio (Stereo, Mono, Left/Right, dynamics compressor) presets bound to immutable broadcaster account IDs
 - Dedicated settings dialog for language selection (Auto / English / Deutsch), Auto-Replace timers, excluded channel management, and JSON backup export/import
 - Live stream quality stats (resolution, FPS, bitrate, buffer, dropped frames) on hover in Multi-View or via `I` in single rooms
-- Live tab-title status indicators and room list enhancements (resizable cards, live hover previews, private shows sorted to the end on followed cams)
+- Live tab-title status indicators and room list enhancements (resizable cards, live hover previews, private shows sorted to the end on followed cams, and status-badge filtering integrated into Chaturbate's filter sidebar)
 
 ## Installation
 

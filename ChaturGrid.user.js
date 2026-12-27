@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.2.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, settings modal, and EN/DE i18n.
+// @version      1.3.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge list filter, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -37,6 +37,20 @@
             'list.mvLabel': 'Multi-View',
             'list.mvLabelCount': 'Multi-View ({count})',
             'list.settingsTitle': 'ChaturGrid Settings',
+
+            // Room List Status Badge Filter (injected into Chaturbate's right filter menu)
+            'badge.sectionTitle': 'STATUS BADGES',
+            'badge.reset': '(reset)',
+            'badge.resetTitle': 'Show all status badges again',
+            'badge.gaming': 'Gaming',
+            'badge.promoted': 'Promoted',
+            'badge.new': 'New',
+            'badge.private': 'Private / Spy',
+            'badge.exhib': 'Exhibitionist',
+            'badge.recommended': 'Recommended',
+            'badge.itemTitle': 'Uncheck to hide cams with the "{label}" badge',
+            'badge.hiddenSingle': '1 cam hidden on this page',
+            'badge.hiddenPlural': '{count} cams hidden on this page',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video, Transform & Audio presets (Brightness / Contrast / Saturation / Zoom / Fill / Flip / Rotate / Audio)',
@@ -252,6 +266,20 @@
             'list.mvLabel': 'Multi-View',
             'list.mvLabelCount': 'Multi-View ({count})',
             'list.settingsTitle': 'ChaturGrid-Einstellungen',
+
+            // Room List Status Badge Filter (injected into Chaturbate's right filter menu)
+            'badge.sectionTitle': 'STATUS-BADGES',
+            'badge.reset': '(zurücksetzen)',
+            'badge.resetTitle': 'Alle Status-Badges wieder einblenden',
+            'badge.gaming': 'Gaming',
+            'badge.promoted': 'Gesponsert',
+            'badge.new': 'Neu',
+            'badge.private': 'Privat / Spy',
+            'badge.exhib': 'Exhibitionist',
+            'badge.recommended': 'Empfohlen',
+            'badge.itemTitle': 'Abwählen, um Cams mit dem Badge „{label}“ auszublenden',
+            'badge.hiddenSingle': '1 Cam auf dieser Seite ausgeblendet',
+            'badge.hiddenPlural': '{count} Cams auf dieser Seite ausgeblendet',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video-, Transform- & Audio-Presets (Helligkeit / Kontrast / Sättigung / Zoom / Fill / Spiegeln / Drehen / Audio)',
@@ -496,6 +524,46 @@
     const MAX_CARD_WIDTH = 640;
     const CARD_WIDTH_STEP = 10;
     const CARD_WIDTH_KEY = 'cardWidth';
+    const HIDDEN_BADGES_KEY = 'hiddenRoomBadges';
+    const ROOM_STATUS_BADGES = [
+        {
+            id: 'gaming',
+            labelKey: 'badge.gaming',
+            color: '#7f26b1',
+            selector: '.thumbnail_label_c_gaming, .RoomCardLabelPill--gaming',
+        },
+        {
+            id: 'promoted',
+            labelKey: 'badge.promoted',
+            color: '#0471a1',
+            selector: '.thumbnail_label_c_promoted, .RoomCardLabelPill--promoted',
+        },
+        {
+            id: 'new',
+            labelKey: 'badge.new',
+            color: '#71b404',
+            selector: '.thumbnail_label_c_new, .RoomCardLabelPill--new',
+        },
+        {
+            id: 'private',
+            labelKey: 'badge.private',
+            color: '#cc0000',
+            selector: '.thumbnail_label_c_private_show, .privateSpyBadge.spyTokens, .RoomCardLabelPill--private:not([href*="private_price"]), .RoomCardLabelPill--spy',
+        },
+        {
+            id: 'exhib',
+            labelKey: 'badge.exhib',
+            color: '#6d85b5',
+            selector: '.thumbnail_label_exhibitionist',
+        },
+        {
+            id: 'recommended',
+            labelKey: 'badge.recommended',
+            color: '#0c6a93',
+            selector: '.thumbnail_label_recommender',
+        },
+    ];
+    const VALID_BADGE_IDS = new Set(ROOM_STATUS_BADGES.map((b) => b.id));
     const VIDEO_FILTERS_KEY = 'roomVideoFilters';
     const ROOM_UID_MAP_KEY = 'roomUidBySlug';
     const MAX_UID_CACHE_ENTRIES = 1000;
@@ -657,6 +725,140 @@
             .RoomCardLabelPill--spy
         ) {
             order: 1;
+        }
+${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.id}] #roomlist_root .RoomCardGrid > .RoomCard:has(${b.selector}) {
+            display: none !important;
+        }`).join('\n')}
+        html[data-fpv-list][data-fpv-badges-hidden] [data-testid="filter-button"] {
+            position: relative;
+        }
+        html[data-fpv-list][data-fpv-badges-hidden] [data-testid="filter-button"]::after {
+            content: '';
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #4cc2ff;
+            box-shadow: 0 0 0 1.5px rgba(12, 20, 30, 0.85);
+            pointer-events: none;
+        }
+        #fpv-badge-filter-section .fpv-bf-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-right: 28px;
+        }
+        #fpv-badge-filter-section .fpv-bf-reset {
+            all: initial;
+            color: #0c6a93;
+            font: 500 11px/1 UbuntuRegular, Arial, Helvetica, sans-serif;
+            text-transform: none;
+            letter-spacing: 0;
+            cursor: pointer;
+        }
+        #fpv-badge-filter-section .fpv-bf-reset:hover {
+            text-decoration: underline;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-reset {
+            color: #68b5f0;
+        }
+        #fpv-badge-filter-section .fpv-bf-reset[hidden] {
+            display: none !important;
+        }
+        #fpv-badge-filter-section .fpv-bf-list {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding-right: 16px;
+        }
+        #fpv-badge-filter-section .fpv-bf-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 5px 8px;
+            border-radius: 5px;
+            border: 1px solid #d9d9d9;
+            background: rgba(12, 106, 147, 0.04);
+            color: #2b2b2b;
+            font: 500 12px/1.2 UbuntuRegular, Arial, Helvetica, sans-serif;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+        }
+        #fpv-badge-filter-section .fpv-bf-item:hover {
+            border-color: #0c6a93;
+            background: rgba(12, 106, 147, 0.1);
+        }
+        #fpv-badge-filter-section .fpv-bf-item[data-hidden-badge] {
+            opacity: 0.58;
+            background: transparent;
+            border-style: dashed;
+        }
+        #fpv-badge-filter-section .fpv-bf-item[data-hidden-badge] .fpv-bf-name {
+            text-decoration: line-through;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-item {
+            border-color: #2d3e50;
+            background: rgba(104, 181, 240, 0.07);
+            color: #dce6f0;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-item:hover {
+            border-color: #68b5f0;
+            background: rgba(104, 181, 240, 0.15);
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-item[data-hidden-badge] {
+            background: transparent;
+            border-color: rgba(45, 62, 80, 0.85);
+            color: #8c9aab;
+        }
+        #fpv-badge-filter-section .fpv-bf-cb {
+            margin: 0;
+            width: 14px;
+            height: 14px;
+            accent-color: #0c6a93;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-cb {
+            accent-color: #68b5f0;
+        }
+        #fpv-badge-filter-section .fpv-bf-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        #fpv-badge-filter-section .fpv-bf-name {
+            flex: 1 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #fpv-badge-filter-section .fpv-bf-count {
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: #777;
+            flex-shrink: 0;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-count {
+            color: #8496aa;
+        }
+        #fpv-badge-filter-section .fpv-bf-summary {
+            margin-top: 7px;
+            padding-right: 16px;
+            font-size: 11px;
+            color: #0c6a93;
+            font-variant-numeric: tabular-nums;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-summary {
+            color: #68b5f0;
+        }
+        #fpv-badge-filter-section .fpv-bf-summary[hidden] {
+            display: none !important;
         }
         html[data-fpv-list] #roomlist_root .RoomCardThumbnail {
             width: 100% !important;
@@ -2375,6 +2577,158 @@
 
     sizeControl.append(sizeIcon, sizeSlider, sizeValue, listMvBtn, listSettingsBtn);
 
+    function parseHiddenBadges(raw) {
+        const out = new Set();
+        if (Array.isArray(raw)) {
+            for (const item of raw) {
+                const id = String(item || '').trim().toLowerCase();
+                if (VALID_BADGE_IDS.has(id)) out.add(id);
+            }
+        }
+        return out;
+    }
+
+    let hiddenRoomBadges = parseHiddenBadges(GM_getValue(HIDDEN_BADGES_KEY, []));
+
+    const badgeFilterSection = document.createElement('div');
+    badgeFilterSection.id = 'fpv-badge-filter-section';
+    badgeFilterSection.className = 'filterSection';
+
+    const badgeFilterHdr = document.createElement('div');
+    badgeFilterHdr.className = 'filterSectionHeader fpv-bf-hdr';
+    const badgeFilterTitleEl = document.createElement('span');
+    badgeFilterTitleEl.textContent = t('badge.sectionTitle');
+    const badgeFilterResetBtn = document.createElement('button');
+    badgeFilterResetBtn.id = 'fpv-bf-reset';
+    badgeFilterResetBtn.className = 'fpv-bf-reset';
+    badgeFilterResetBtn.type = 'button';
+    badgeFilterResetBtn.textContent = t('badge.reset');
+    badgeFilterResetBtn.title = t('badge.resetTitle');
+    badgeFilterResetBtn.hidden = true;
+    badgeFilterResetBtn.addEventListener('click', () => {
+        if (!hiddenRoomBadges.size) return;
+        hiddenRoomBadges = new Set();
+        GM_setValue(HIDDEN_BADGES_KEY, []);
+        applyHiddenBadgeAttrs();
+        syncBadgeFilterUi();
+    });
+    badgeFilterHdr.append(badgeFilterTitleEl, badgeFilterResetBtn);
+
+    const badgeFilterList = document.createElement('div');
+    badgeFilterList.className = 'filterSectionOptions fpv-bf-list';
+    const badgeRowMap = new Map();
+
+    for (const badge of ROOM_STATUS_BADGES) {
+        const row = document.createElement('label');
+        row.className = 'fpv-bf-item';
+        row.dataset.badgeId = badge.id;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'fpv-bf-cb';
+        cb.checked = !hiddenRoomBadges.has(badge.id);
+
+        const dot = document.createElement('span');
+        dot.className = 'fpv-bf-dot';
+        dot.style.backgroundColor = badge.color;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'fpv-bf-name';
+        nameEl.textContent = t(badge.labelKey);
+
+        const countEl = document.createElement('span');
+        countEl.className = 'fpv-bf-count';
+        countEl.textContent = '0';
+
+        cb.addEventListener('change', () => {
+            const latest = parseHiddenBadges(GM_getValue(HIDDEN_BADGES_KEY, []));
+            if (cb.checked) latest.delete(badge.id);
+            else latest.add(badge.id);
+            hiddenRoomBadges = latest;
+            GM_setValue(HIDDEN_BADGES_KEY, [...latest].sort());
+            applyHiddenBadgeAttrs();
+            syncBadgeFilterUi();
+        });
+
+        row.append(cb, dot, nameEl, countEl);
+        badgeFilterList.append(row);
+        badgeRowMap.set(badge.id, { row, cb, nameEl, countEl, badge });
+    }
+
+    const badgeFilterSummary = document.createElement('div');
+    badgeFilterSummary.className = 'fpv-bf-summary';
+    badgeFilterSummary.hidden = true;
+
+    badgeFilterSection.append(badgeFilterHdr, badgeFilterList, badgeFilterSummary);
+
+    function applyHiddenBadgeAttrs() {
+        const root = document.documentElement;
+        if (!root) return;
+        for (const badge of ROOM_STATUS_BADGES) {
+            root.toggleAttribute(`data-fpv-hide-${badge.id}`, hiddenRoomBadges.has(badge.id));
+        }
+        root.toggleAttribute('data-fpv-badges-hidden', hiddenRoomBadges.size > 0);
+        if (preview && preview.link?.closest('.RoomCard') && getComputedStyle(preview.link.closest('.RoomCard')).display === 'none') {
+            stopPreview();
+        }
+        if (hoveredCardThumb?.closest('.RoomCard') && getComputedStyle(hoveredCardThumb.closest('.RoomCard')).display === 'none') {
+            hideCardMvButton();
+        }
+    }
+
+    function syncBadgeFilterUi() {
+        badgeFilterTitleEl.textContent = t('badge.sectionTitle');
+        badgeFilterResetBtn.textContent = t('badge.reset');
+        badgeFilterResetBtn.title = t('badge.resetTitle');
+        badgeFilterResetBtn.hidden = hiddenRoomBadges.size === 0;
+
+        const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
+        const counts = Object.create(null);
+        for (const badge of ROOM_STATUS_BADGES) counts[badge.id] = 0;
+        let hiddenTotal = 0;
+
+        for (const card of cards) {
+            let cardHidden = false;
+            for (const badge of ROOM_STATUS_BADGES) {
+                if (card.querySelector(badge.selector)) {
+                    counts[badge.id] += 1;
+                    if (hiddenRoomBadges.has(badge.id)) cardHidden = true;
+                }
+            }
+            if (cardHidden) hiddenTotal += 1;
+        }
+
+        for (const { row, cb, nameEl, countEl, badge } of badgeRowMap.values()) {
+            const label = t(badge.labelKey);
+            const isHidden = hiddenRoomBadges.has(badge.id);
+            cb.checked = !isHidden;
+            row.toggleAttribute('data-hidden-badge', isHidden);
+            row.title = t('badge.itemTitle', { label });
+            nameEl.textContent = label;
+            countEl.textContent = String(counts[badge.id]);
+        }
+
+        if (hiddenTotal > 0) {
+            badgeFilterSummary.textContent = hiddenTotal === 1
+                ? t('badge.hiddenSingle')
+                : t('badge.hiddenPlural', { count: hiddenTotal });
+            badgeFilterSummary.hidden = false;
+        } else {
+            badgeFilterSummary.hidden = true;
+        }
+    }
+
+    function syncNativeFilterPanel() {
+        const panel = document.querySelector('.homepageFilterPanel');
+        if (!panel) return;
+        if (badgeFilterSection.parentElement !== panel) {
+            const closeBtn = panel.querySelector(':scope > .closeButton');
+            if (closeBtn) closeBtn.after(badgeFilterSection);
+            else panel.prepend(badgeFilterSection);
+        }
+        syncBadgeFilterUi();
+    }
+
     function isListPage() {
         if (effectiveRoom()) return false;
         if (document.querySelector('#chat-player') && !document.querySelector('#roomlist_root .RoomCardGrid')) {
@@ -2407,6 +2761,8 @@
         const followed = list && FOLLOWED_ONLINE_PATH.test(location.pathname);
         root.toggleAttribute('data-fpv-list', list);
         root.toggleAttribute('data-fpv-followed', followed);
+        applyHiddenBadgeAttrs();
+        if (list) syncNativeFilterPanel();
         syncCardBadgesAndBars();
         if (preview && (!list || isMultiViewOpen() || !preview.link.isConnected || !preview.link.matches(':hover')
             || location.pathname.includes('/offline'))) stopPreview();
@@ -3402,6 +3758,7 @@
             exportedAt: new Date().toISOString(),
             uiLocale: uiLocalePref,
             cardWidth,
+            hiddenRoomBadges: [...hiddenRoomBadges].sort(),
             mvVolume: mvState.volume,
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
@@ -3482,6 +3839,12 @@
         }
         if (typeof parsed.cardWidth === 'number' && Number.isFinite(parsed.cardWidth)) {
             applyCardWidth(parsed.cardWidth, true);
+        }
+        if (Array.isArray(parsed.hiddenRoomBadges)) {
+            hiddenRoomBadges = parseHiddenBadges(parsed.hiddenRoomBadges.slice(0, 32));
+            GM_setValue(HIDDEN_BADGES_KEY, [...hiddenRoomBadges].sort());
+            applyHiddenBadgeAttrs();
+            syncBadgeFilterUi();
         }
         if (typeof parsed.mvVolume === 'number' && Number.isFinite(parsed.mvVolume)) {
             mvState.volume = Math.min(1, Math.max(0.05, parsed.mvVolume));
@@ -4322,6 +4685,12 @@
             if (!remote) return;
             arPrivateSec = clampArPrivateSec(newVal);
             onLocaleOrTimersChanged({ timersChanged: true });
+        });
+        GM_addValueChangeListener(HIDDEN_BADGES_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            hiddenRoomBadges = parseHiddenBadges(newVal);
+            applyHiddenBadgeAttrs();
+            syncBadgeFilterUi();
         });
     }
 
@@ -6589,6 +6958,7 @@
                 syncHudButtons();
             }
             syncCardBadgesAndBars();
+            syncBadgeFilterUi();
             updateTitle();
             updateSingleRoomStatsOsd();
         }
