@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.4.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, settings modal, and EN/DE i18n.
+// @version      1.5.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -71,6 +71,20 @@
             'extra.excludeChipTitle': 'Remove "{term}" from exclusion list',
             'extra.hiddenSingle': '1 cam hidden by extra filters',
             'extra.hiddenPlural': '{count} cams hidden by extra filters',
+
+            // Right-Click Tag Context Menu on Room Cards
+            'tagMenu.countSingle': '1 cam',
+            'tagMenu.countPlural': '{count} cams',
+            'tagMenu.excludeTag': '🚫 Exclude #{tag} (exact tag)',
+            'tagMenu.restoreTag': '✓ Remove #{tag} from exclusions',
+            'tagMenu.excludeKw': '🚫 Exclude "{tag}" (title & tags)',
+            'tagMenu.restoreKw': '✓ Remove "{tag}" from exclusions',
+            'tagMenu.openNewTab': '↗ Open #{tag} in new tab',
+            'tagMenu.copyTag': '📋 Copy #{tag}',
+            'tagMenu.shiftHint': 'Shift + Right-click: Browser menu',
+            'tagMenu.toastExcluded': '🚫 {term} added to blacklist filter',
+            'tagMenu.toastRestored': '✓ {term} removed from blacklist filter',
+            'tagMenu.toastCopied': '📋 Copied #{tag}',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video, Transform & Audio presets (Brightness / Contrast / Saturation / Zoom / Fill / Flip / Rotate / Audio)',
@@ -320,6 +334,20 @@
             'extra.excludeChipTitle': '„{term}“ aus Ausschlussliste entfernen',
             'extra.hiddenSingle': '1 Cam durch erweiterte Filter ausgeblendet',
             'extra.hiddenPlural': '{count} Cams durch erweiterte Filter ausgeblendet',
+
+            // Right-Click Tag Context Menu on Room Cards
+            'tagMenu.countSingle': '1 Cam',
+            'tagMenu.countPlural': '{count} Cams',
+            'tagMenu.excludeTag': '🚫 #{tag} ausblenden (exakter Tag)',
+            'tagMenu.restoreTag': '✓ #{tag} wieder einblenden',
+            'tagMenu.excludeKw': '🚫 „{tag}“ ausblenden (Titel & Tags)',
+            'tagMenu.restoreKw': '✓ „{tag}“ wieder einblenden',
+            'tagMenu.openNewTab': '↗ #{tag} in neuem Tab öffnen',
+            'tagMenu.copyTag': '📋 #{tag} kopieren',
+            'tagMenu.shiftHint': 'Shift + Rechtsklick: Browsermenü',
+            'tagMenu.toastExcluded': '🚫 {term} zum Blacklist-Filter hinzugefügt',
+            'tagMenu.toastRestored': '✓ {term} aus Blacklist-Filter entfernt',
+            'tagMenu.toastCopied': '📋 #{tag} kopiert',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video-, Transform- & Audio-Presets (Helligkeit / Kontrast / Sättigung / Zoom / Fill / Spiegeln / Drehen / Audio)',
@@ -1062,6 +1090,109 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         .darkmode #fpv-extra-filter-section .fpv-ef-chip:hover {
             background: rgba(215, 58, 73, 0.34);
             color: #fff;
+        }
+        #fpv-tag-ctx-menu {
+            position: fixed;
+            z-index: 2147483647;
+            min-width: 224px;
+            max-width: 300px;
+            padding: 6px;
+            border-radius: 10px;
+            border: 1px solid rgba(0, 0, 0, 0.14);
+            background: rgba(255, 255, 255, 0.97);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+            color: #1f2933;
+            font: 500 12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+            box-sizing: border-box;
+        }
+        #fpv-tag-ctx-menu[hidden] {
+            display: none !important;
+        }
+        .darkmode #fpv-tag-ctx-menu {
+            border-color: rgba(255, 255, 255, 0.16);
+            background: rgba(15, 20, 28, 0.96);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+            color: #eaf0f7;
+        }
+        .fpv-tag-ctx-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 4px 8px 6px;
+            margin-bottom: 4px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+            font-weight: 700;
+            font-size: 12px;
+            color: #0c6a93;
+        }
+        .darkmode .fpv-tag-ctx-hdr {
+            border-bottom-color: rgba(255, 255, 255, 0.1);
+            color: #68b5f0;
+        }
+        .fpv-tag-ctx-tag {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-tag-ctx-cnt {
+            font-size: 11px;
+            font-weight: 500;
+            color: #6b7785;
+            flex-shrink: 0;
+            font-variant-numeric: tabular-nums;
+        }
+        .darkmode .fpv-tag-ctx-cnt {
+            color: #8fa1b5;
+        }
+        .fpv-tag-ctx-btn {
+            all: initial;
+            box-sizing: border-box;
+            width: 100%;
+            padding: 6px 8px;
+            border-radius: 6px;
+            color: inherit;
+            font: 500 12px/1.25 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            text-align: left;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            transition: background 0.1s ease, color 0.1s ease;
+        }
+        .fpv-tag-ctx-btn:hover {
+            background: rgba(12, 106, 147, 0.12);
+            color: #0a577a;
+        }
+        .darkmode .fpv-tag-ctx-btn:hover {
+            background: rgba(104, 181, 240, 0.16);
+            color: #fff;
+        }
+        .fpv-tag-ctx-btn[data-danger]:hover {
+            background: rgba(215, 58, 73, 0.14);
+            color: #b51f2e;
+        }
+        .darkmode .fpv-tag-ctx-btn[data-danger]:hover {
+            background: rgba(215, 58, 73, 0.24);
+            color: #ffd0d4;
+        }
+        .fpv-tag-ctx-sep {
+            height: 1px;
+            margin: 4px 4px;
+            background: rgba(0, 0, 0, 0.08);
+        }
+        .darkmode .fpv-tag-ctx-sep {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        .fpv-tag-ctx-hint {
+            padding: 4px 8px 2px;
+            font-size: 10px;
+            color: #7c8794;
+        }
+        .darkmode .fpv-tag-ctx-hint {
+            color: #708296;
         }
         html[data-fpv-list] #roomlist_root .RoomCardThumbnail {
             width: 100% !important;
@@ -2708,10 +2839,14 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
     }, true);
     window.addEventListener('scroll', () => {
         if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
+        closeTagContextMenu();
     }, { passive: true });
+    window.addEventListener('resize', () => closeTagContextMenu(), { passive: true });
+    window.addEventListener('blur', () => closeTagContextMenu());
     window.addEventListener('pagehide', () => {
         stopPreview();
         hideCardMvButton();
+        closeTagContextMenu();
         handleTabPageHide();
     });
 
@@ -3347,6 +3482,189 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         }
         applyListCardFilters();
     }
+
+    // Right-click context menu on room-card tag links (#tag -> blacklist, open, copy)
+    const tagCtxMenu = document.createElement('div');
+    tagCtxMenu.id = 'fpv-tag-ctx-menu';
+    tagCtxMenu.setAttribute('role', 'menu');
+    tagCtxMenu.hidden = true;
+
+    function closeTagContextMenu() {
+        if (!tagCtxMenu.hidden) tagCtxMenu.hidden = true;
+    }
+
+    function toggleExcludedKeywordTerm(rawTerm) {
+        const clean = String(rawTerm || '').trim().toLowerCase().slice(0, 60);
+        if (!clean || clean === '#') return false;
+        const latest = parseExcludedKeywords(GM_getValue(EXCLUDED_KEYWORDS_KEY, []));
+        const idx = latest.indexOf(clean);
+        let added = false;
+        if (idx !== -1) {
+            latest.splice(idx, 1);
+        } else {
+            if (latest.length >= MAX_EXCLUDED_KEYWORDS) return false;
+            latest.push(clean);
+            added = true;
+        }
+        excludedRoomKeywords = latest;
+        GM_setValue(EXCLUDED_KEYWORDS_KEY, excludedRoomKeywords);
+        applyListCardFilters();
+        showToast(added
+            ? t('tagMenu.toastExcluded', { term: clean })
+            : t('tagMenu.toastRestored', { term: clean }));
+        return added;
+    }
+
+    function extractTagFromLink(linkEl) {
+        if (!linkEl) return '';
+        const href = linkEl.getAttribute('href') || '';
+        const match = /\/tag\/([^/?#]+)/i.exec(href);
+        let raw = '';
+        if (match?.[1]) {
+            try { raw = decodeURIComponent(match[1]); } catch { raw = match[1]; }
+        } else {
+            raw = (linkEl.textContent || '').trim().replace(/^#/, '');
+        }
+        return raw.trim().toLowerCase().slice(0, 58);
+    }
+
+    function countRoomsWithTagOnPage(tag) {
+        const stateRooms = Array.isArray(history.state?.rmlstResult?.rooms) ? history.state.rmlstResult.rooms : [];
+        if (stateRooms.length > 0) {
+            let n = 0;
+            for (const r of stateRooms) {
+                if (Array.isArray(r?.tags) && r.tags.some((tg) => String(tg).toLowerCase() === tag)) {
+                    n += 1;
+                }
+            }
+            if (n > 0) return n;
+        }
+        let n = 0;
+        for (const card of document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard')) {
+            for (const a of card.querySelectorAll('a[href*="/tag/"]')) {
+                if (extractTagFromLink(a) === tag) {
+                    n += 1;
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+
+    function openTagContextMenu(tag, linkEl, clientX, clientY) {
+        if (!document.body || !tag) return;
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!tagCtxMenu.isConnected) document.body.append(tagCtxMenu);
+
+        const hashTerm = `#${tag}`;
+        const isTagExcluded = excludedRoomKeywords.includes(hashTerm);
+        const isKwExcluded = excludedRoomKeywords.includes(tag);
+        const count = countRoomsWithTagOnPage(tag);
+
+        tagCtxMenu.textContent = '';
+
+        const hdr = document.createElement('div');
+        hdr.className = 'fpv-tag-ctx-hdr';
+        const tagSpan = document.createElement('span');
+        tagSpan.className = 'fpv-tag-ctx-tag';
+        tagSpan.textContent = hashTerm;
+        const cntSpan = document.createElement('span');
+        cntSpan.className = 'fpv-tag-ctx-cnt';
+        cntSpan.textContent = count === 1
+            ? t('tagMenu.countSingle')
+            : t('tagMenu.countPlural', { count });
+        hdr.append(tagSpan, cntSpan);
+
+        const makeItem = (label, onClick, { danger = false } = {}) => {
+            const btn = document.createElement('button');
+            btn.className = 'fpv-tag-ctx-btn';
+            btn.type = 'button';
+            btn.setAttribute('role', 'menuitem');
+            if (danger) btn.dataset.danger = '';
+            btn.textContent = label;
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                closeTagContextMenu();
+                onClick();
+            });
+            return btn;
+        };
+
+        const excludeTagBtn = makeItem(
+            isTagExcluded ? t('tagMenu.restoreTag', { tag }) : t('tagMenu.excludeTag', { tag }),
+            () => toggleExcludedKeywordTerm(hashTerm),
+            { danger: !isTagExcluded }
+        );
+        excludeTagBtn.dataset.action = 'exclude-tag';
+
+        const excludeKwBtn = makeItem(
+            isKwExcluded ? t('tagMenu.restoreKw', { tag }) : t('tagMenu.excludeKw', { tag }),
+            () => toggleExcludedKeywordTerm(tag),
+            { danger: !isKwExcluded }
+        );
+        excludeKwBtn.dataset.action = 'exclude-kw';
+
+        const sep = document.createElement('div');
+        sep.className = 'fpv-tag-ctx-sep';
+
+        const openTabBtn = makeItem(
+            t('tagMenu.openNewTab', { tag }),
+            () => {
+                try {
+                    const url = new URL(linkEl.href, location.origin);
+                    if (url.origin === location.origin) window.open(url.href, '_blank', 'noopener');
+                } catch {}
+            }
+        );
+        openTabBtn.dataset.action = 'open-tab';
+
+        const copyBtn = makeItem(
+            t('tagMenu.copyTag', { tag }),
+            () => {
+                navigator.clipboard?.writeText(hashTerm).catch(() => {});
+                showToast(t('tagMenu.toastCopied', { tag }));
+            }
+        );
+        copyBtn.dataset.action = 'copy-tag';
+
+        const hint = document.createElement('div');
+        hint.className = 'fpv-tag-ctx-hint';
+        hint.textContent = t('tagMenu.shiftHint');
+
+        tagCtxMenu.append(hdr, excludeTagBtn, excludeKwBtn, sep, openTabBtn, copyBtn, hint);
+        tagCtxMenu.hidden = false;
+
+        // Position cleanly inside viewport bounds
+        const pad = 8;
+        const w = tagCtxMenu.offsetWidth || 240;
+        const h = tagCtxMenu.offsetHeight || 160;
+        const x = Math.min(Math.max(pad, clientX), Math.max(pad, window.innerWidth - w - pad));
+        const y = Math.min(Math.max(pad, clientY), Math.max(pad, window.innerHeight - h - pad));
+        tagCtxMenu.style.left = `${Math.round(x)}px`;
+        tagCtxMenu.style.top = `${Math.round(y)}px`;
+    }
+
+    document.addEventListener('contextmenu', (event) => {
+        if (event.shiftKey || event.ctrlKey || event.altKey) {
+            closeTagContextMenu();
+            return;
+        }
+        if (!document.documentElement?.hasAttribute('data-fpv-list') || isMultiViewOpen()) {
+            closeTagContextMenu();
+            return;
+        }
+        const tagLink = event.target?.closest?.('#roomlist_root .RoomCard a[href*="/tag/"], .homepageFilterPanel .tagSection a[href*="/tag/"]');
+        if (!tagLink) {
+            closeTagContextMenu();
+            return;
+        }
+        const tag = extractTagFromLink(tagLink);
+        if (!tag) return;
+        event.preventDefault();
+        event.stopPropagation();
+        stopPreview();
+        openTagContextMenu(tag, tagLink, event.clientX, event.clientY);
+    }, true);
 
     function isListPage() {
         if (effectiveRoom()) return false;
@@ -7300,6 +7618,7 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         } = options;
         stopPreview();
         hideCardMvButton();
+        closeTagContextMenu();
         if (!style?.isConnected) style = GM_addStyle(CSS);
         if (!mvRoot.isConnected) document.body.append(mvRoot);
 
@@ -8436,12 +8755,19 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
                 ensureAudioContext();
                 flushPendingAudioVideos();
             }
+            if (type === 'pointerdown' && !tagCtxMenu.hidden && !tagCtxMenu.contains(event.target)) {
+                closeTagContextMenu();
+            }
             if (type === 'pointerdown' && !filterPanel.hidden
                 && !filterPanel.contains(event.target) && !filterBtn.contains(event.target)) {
                 filterPanel.hidden = true;
                 syncFilterUi();
             }
             if (type === 'keydown' && event.key === 'Escape') {
+                if (!tagCtxMenu.hidden) {
+                    closeTagContextMenu();
+                    return;
+                }
                 if (!settingsBackdrop.hidden) {
                     closeSettingsModal();
                     return;
