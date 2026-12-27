@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.3.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge list filter, settings modal, and EN/DE i18n.
+// @version      1.4.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -51,6 +51,26 @@
             'badge.itemTitle': 'Uncheck to hide cams with the "{label}" badge',
             'badge.hiddenSingle': '1 cam hidden on this page',
             'badge.hiddenPlural': '{count} cams hidden on this page',
+
+            // Room List Extra Filters (Exclude Tags/Keywords, Viewers Min/Max, Hide Followed, Hide In MV)
+            'extra.sectionTitle': 'EXTRA FILTERS',
+            'extra.reset': '(reset)',
+            'extra.resetTitle': 'Clear all extra filters',
+            'extra.hideFollowed': 'Hide followed cams',
+            'extra.hideFollowedTitle': 'Hide rooms you already follow to discover new broadcasters',
+            'extra.hideFollowedDisabledTitle': 'Inactive on the Followed Cams page',
+            'extra.hideInMv': 'Hide cams in Multi-View',
+            'extra.hideInMvTitle': 'Hide rooms already active or queued in Multi-View',
+            'extra.viewersLabel': 'Viewers',
+            'extra.viewersMinPh': 'Min',
+            'extra.viewersMaxPh': 'Max',
+            'extra.viewersSep': 'to',
+            'extra.excludeLabel': 'Exclude tags / keywords',
+            'extra.excludePh': 'e.g. #lovense, asmr, feet…',
+            'extra.excludeAddTitle': 'Add excluded tag or keyword (comma-separated allowed)',
+            'extra.excludeChipTitle': 'Remove "{term}" from exclusion list',
+            'extra.hiddenSingle': '1 cam hidden by extra filters',
+            'extra.hiddenPlural': '{count} cams hidden by extra filters',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video, Transform & Audio presets (Brightness / Contrast / Saturation / Zoom / Fill / Flip / Rotate / Audio)',
@@ -280,6 +300,26 @@
             'badge.itemTitle': 'Abwählen, um Cams mit dem Badge „{label}“ auszublenden',
             'badge.hiddenSingle': '1 Cam auf dieser Seite ausgeblendet',
             'badge.hiddenPlural': '{count} Cams auf dieser Seite ausgeblendet',
+
+            // Room List Extra Filters (Exclude Tags/Keywords, Viewers Min/Max, Hide Followed, Hide In MV)
+            'extra.sectionTitle': 'ERWEITERTE FILTER',
+            'extra.reset': '(zurücksetzen)',
+            'extra.resetTitle': 'Alle erweiterten Filter zurücksetzen',
+            'extra.hideFollowed': 'Gefolgte Cams ausblenden',
+            'extra.hideFollowedTitle': 'Bereits gefolgte Räume ausblenden, um neue Cams zu entdecken',
+            'extra.hideFollowedDisabledTitle': 'Auf der Seite „Gefolgte Cams“ inaktiv',
+            'extra.hideInMv': 'Bereits in Multi-View ausblenden',
+            'extra.hideInMvTitle': 'Räume ausblenden, die bereits in Multi-View aktiv oder vorgemerkt sind',
+            'extra.viewersLabel': 'Zuschauer',
+            'extra.viewersMinPh': 'Min',
+            'extra.viewersMaxPh': 'Max',
+            'extra.viewersSep': 'bis',
+            'extra.excludeLabel': 'Tags / Begriffe ausblenden',
+            'extra.excludePh': 'z. B. #lovense, asmr, feet…',
+            'extra.excludeAddTitle': 'Tag oder Begriff ausschließen (kommagetrennt möglich)',
+            'extra.excludeChipTitle': '„{term}“ aus Ausschlussliste entfernen',
+            'extra.hiddenSingle': '1 Cam durch erweiterte Filter ausgeblendet',
+            'extra.hiddenPlural': '{count} Cams durch erweiterte Filter ausgeblendet',
 
             // Video & Audio Filter Panel
             'filter.btnTitle': 'Video-, Transform- & Audio-Presets (Helligkeit / Kontrast / Sättigung / Zoom / Fill / Spiegeln / Drehen / Audio)',
@@ -525,6 +565,12 @@
     const CARD_WIDTH_STEP = 10;
     const CARD_WIDTH_KEY = 'cardWidth';
     const HIDDEN_BADGES_KEY = 'hiddenRoomBadges';
+    const EXCLUDED_KEYWORDS_KEY = 'excludedRoomKeywords';
+    const MIN_VIEWERS_KEY = 'filterMinViewers';
+    const MAX_VIEWERS_KEY = 'filterMaxViewers';
+    const HIDE_FOLLOWED_KEY = 'filterHideFollowed';
+    const HIDE_IN_MV_KEY = 'filterHideInMv';
+    const MAX_EXCLUDED_KEYWORDS = 100;
     const ROOM_STATUS_BADGES = [
         {
             id: 'gaming',
@@ -729,10 +775,14 @@
 ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.id}] #roomlist_root .RoomCardGrid > .RoomCard:has(${b.selector}) {
             display: none !important;
         }`).join('\n')}
-        html[data-fpv-list][data-fpv-badges-hidden] [data-testid="filter-button"] {
+        html[data-fpv-list][data-fpv-hide-in-mv] #roomlist_root .RoomCardGrid > .RoomCard:has(.RoomCardThumbnail[data-fpv-mv-badge]),
+        html[data-fpv-list] #roomlist_root .RoomCardGrid > .RoomCard[data-fpv-filtered] {
+            display: none !important;
+        }
+        html[data-fpv-list][data-fpv-filters-active] [data-testid="filter-button"] {
             position: relative;
         }
-        html[data-fpv-list][data-fpv-badges-hidden] [data-testid="filter-button"]::after {
+        html[data-fpv-list][data-fpv-filters-active] [data-testid="filter-button"]::after {
             content: '';
             position: absolute;
             top: 4px;
@@ -744,14 +794,19 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             box-shadow: 0 0 0 1.5px rgba(12, 20, 30, 0.85);
             pointer-events: none;
         }
-        #fpv-badge-filter-section .fpv-bf-hdr {
+        #fpv-badge-filter-section .fpv-bf-hdr,
+        #fpv-extra-filter-section .fpv-bf-hdr {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 8px;
+            padding-right: 16px;
+        }
+        #fpv-badge-filter-section .fpv-bf-hdr {
             padding-right: 28px;
         }
-        #fpv-badge-filter-section .fpv-bf-reset {
+        #fpv-badge-filter-section .fpv-bf-reset,
+        #fpv-extra-filter-section .fpv-bf-reset {
             all: initial;
             color: #0c6a93;
             font: 500 11px/1 UbuntuRegular, Arial, Helvetica, sans-serif;
@@ -759,22 +814,27 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             letter-spacing: 0;
             cursor: pointer;
         }
-        #fpv-badge-filter-section .fpv-bf-reset:hover {
+        #fpv-badge-filter-section .fpv-bf-reset:hover,
+        #fpv-extra-filter-section .fpv-bf-reset:hover {
             text-decoration: underline;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-reset {
+        .darkmode #fpv-badge-filter-section .fpv-bf-reset,
+        .darkmode #fpv-extra-filter-section .fpv-bf-reset {
             color: #68b5f0;
         }
-        #fpv-badge-filter-section .fpv-bf-reset[hidden] {
+        #fpv-badge-filter-section .fpv-bf-reset[hidden],
+        #fpv-extra-filter-section .fpv-bf-reset[hidden] {
             display: none !important;
         }
-        #fpv-badge-filter-section .fpv-bf-list {
+        #fpv-badge-filter-section .fpv-bf-list,
+        #fpv-extra-filter-section .fpv-bf-list {
             display: flex;
             flex-direction: column;
             gap: 5px;
             padding-right: 16px;
         }
-        #fpv-badge-filter-section .fpv-bf-item {
+        #fpv-badge-filter-section .fpv-bf-item,
+        #fpv-extra-filter-section .fpv-bf-item {
             display: flex;
             align-items: center;
             gap: 7px;
@@ -788,7 +848,8 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             user-select: none;
             transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
         }
-        #fpv-badge-filter-section .fpv-bf-item:hover {
+        #fpv-badge-filter-section .fpv-bf-item:hover,
+        #fpv-extra-filter-section .fpv-bf-item:hover {
             border-color: #0c6a93;
             background: rgba(12, 106, 147, 0.1);
         }
@@ -800,12 +861,22 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         #fpv-badge-filter-section .fpv-bf-item[data-hidden-badge] .fpv-bf-name {
             text-decoration: line-through;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-item {
+        #fpv-extra-filter-section .fpv-bf-item[data-active-filter] {
+            border-color: #0c6a93;
+            background: rgba(12, 106, 147, 0.14);
+        }
+        #fpv-extra-filter-section .fpv-bf-item[data-disabled] {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .darkmode #fpv-badge-filter-section .fpv-bf-item,
+        .darkmode #fpv-extra-filter-section .fpv-bf-item {
             border-color: #2d3e50;
             background: rgba(104, 181, 240, 0.07);
             color: #dce6f0;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-item:hover {
+        .darkmode #fpv-badge-filter-section .fpv-bf-item:hover,
+        .darkmode #fpv-extra-filter-section .fpv-bf-item:hover {
             border-color: #68b5f0;
             background: rgba(104, 181, 240, 0.15);
         }
@@ -814,7 +885,13 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             border-color: rgba(45, 62, 80, 0.85);
             color: #8c9aab;
         }
-        #fpv-badge-filter-section .fpv-bf-cb {
+        .darkmode #fpv-extra-filter-section .fpv-bf-item[data-active-filter] {
+            border-color: #68b5f0;
+            background: rgba(104, 181, 240, 0.2);
+            color: #fff;
+        }
+        #fpv-badge-filter-section .fpv-bf-cb,
+        #fpv-extra-filter-section .fpv-bf-cb {
             margin: 0;
             width: 14px;
             height: 14px;
@@ -822,7 +899,8 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             cursor: pointer;
             flex-shrink: 0;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-cb {
+        .darkmode #fpv-badge-filter-section .fpv-bf-cb,
+        .darkmode #fpv-extra-filter-section .fpv-bf-cb {
             accent-color: #68b5f0;
         }
         #fpv-badge-filter-section .fpv-bf-dot {
@@ -831,34 +909,159 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             border-radius: 50%;
             flex-shrink: 0;
         }
-        #fpv-badge-filter-section .fpv-bf-name {
+        #fpv-badge-filter-section .fpv-bf-name,
+        #fpv-extra-filter-section .fpv-bf-name {
             flex: 1 1 auto;
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
-        #fpv-badge-filter-section .fpv-bf-count {
+        #fpv-badge-filter-section .fpv-bf-count,
+        #fpv-extra-filter-section .fpv-bf-count {
             font-size: 11px;
             font-variant-numeric: tabular-nums;
             color: #777;
             flex-shrink: 0;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-count {
+        .darkmode #fpv-badge-filter-section .fpv-bf-count,
+        .darkmode #fpv-extra-filter-section .fpv-bf-count {
             color: #8496aa;
         }
-        #fpv-badge-filter-section .fpv-bf-summary {
+        #fpv-badge-filter-section .fpv-bf-summary,
+        #fpv-extra-filter-section .fpv-bf-summary {
             margin-top: 7px;
             padding-right: 16px;
             font-size: 11px;
             color: #0c6a93;
             font-variant-numeric: tabular-nums;
         }
-        .darkmode #fpv-badge-filter-section .fpv-bf-summary {
+        .darkmode #fpv-badge-filter-section .fpv-bf-summary,
+        .darkmode #fpv-extra-filter-section .fpv-bf-summary {
             color: #68b5f0;
         }
-        #fpv-badge-filter-section .fpv-bf-summary[hidden] {
+        #fpv-badge-filter-section .fpv-bf-summary[hidden],
+        #fpv-extra-filter-section .fpv-bf-summary[hidden] {
             display: none !important;
+        }
+        #fpv-extra-filter-section .fpv-ef-group {
+            margin-top: 10px;
+            padding-right: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        #fpv-extra-filter-section .fpv-ef-sublabel {
+            font: 600 11px/1.2 UbuntuMedium, Arial, Helvetica, sans-serif;
+            color: #555;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-sublabel {
+            color: #a3b3c4;
+        }
+        #fpv-extra-filter-section .fpv-ef-range {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        #fpv-extra-filter-section .fpv-ef-input {
+            all: initial;
+            box-sizing: border-box;
+            flex: 1 1 0;
+            min-width: 0;
+            height: 27px;
+            padding: 0 8px;
+            border-radius: 5px;
+            border: 1px solid #cfcfcf;
+            background: #fff;
+            color: #222;
+            font: 400 12px/1 UbuntuRegular, Arial, Helvetica, sans-serif;
+            font-variant-numeric: tabular-nums;
+        }
+        #fpv-extra-filter-section .fpv-ef-input:focus {
+            border-color: #0c6a93;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-input {
+            border-color: #2d3e50;
+            background: #17202a;
+            color: #e6eef7;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-input:focus {
+            border-color: #68b5f0;
+        }
+        #fpv-extra-filter-section .fpv-ef-sep {
+            font-size: 11px;
+            color: #777;
+            flex-shrink: 0;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-sep {
+            color: #8496aa;
+        }
+        #fpv-extra-filter-section .fpv-ef-kw-form {
+            display: flex;
+            gap: 5px;
+        }
+        #fpv-extra-filter-section .fpv-ef-add-btn {
+            all: initial;
+            box-sizing: border-box;
+            width: 27px;
+            height: 27px;
+            border-radius: 5px;
+            border: 1px solid #0c6a93;
+            background: #0c6a93;
+            color: #fff;
+            font: 700 14px/1 system-ui, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        #fpv-extra-filter-section .fpv-ef-add-btn:hover {
+            background: #0f82b5;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-add-btn {
+            border-color: #4aa3df;
+            background: #146a9c;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-add-btn:hover {
+            background: #1a83bf;
+        }
+        #fpv-extra-filter-section .fpv-ef-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin-top: 2px;
+        }
+        #fpv-extra-filter-section .fpv-ef-chips:empty {
+            display: none;
+        }
+        #fpv-extra-filter-section .fpv-ef-chip {
+            all: initial;
+            box-sizing: border-box;
+            padding: 3px 7px;
+            border-radius: 999px;
+            border: 1px solid rgba(204, 51, 68, 0.45);
+            background: rgba(204, 51, 68, 0.1);
+            color: #a61c2b;
+            font: 600 11px/1.2 UbuntuRegular, system-ui, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            max-width: 100%;
+            word-break: break-all;
+        }
+        #fpv-extra-filter-section .fpv-ef-chip:hover {
+            background: rgba(204, 51, 68, 0.22);
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-chip {
+            border-color: rgba(255, 118, 118, 0.45);
+            background: rgba(215, 58, 73, 0.18);
+            color: #ffd0d4;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-chip:hover {
+            background: rgba(215, 58, 73, 0.34);
+            color: #fff;
         }
         html[data-fpv-list] #roomlist_root .RoomCardThumbnail {
             width: 100% !important;
@@ -2590,6 +2793,34 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
 
     let hiddenRoomBadges = parseHiddenBadges(GM_getValue(HIDDEN_BADGES_KEY, []));
 
+    function parseExcludedKeywords(raw) {
+        const seen = new Set();
+        const out = [];
+        if (Array.isArray(raw)) {
+            for (const item of raw) {
+                const term = String(item || '').trim().toLowerCase().slice(0, 60);
+                if (!term || term === '#' || seen.has(term)) continue;
+                seen.add(term);
+                out.push(term);
+                if (out.length >= MAX_EXCLUDED_KEYWORDS) break;
+            }
+        }
+        return out;
+    }
+
+    function parseOptionalViewerBound(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) return null;
+        return Math.min(999999, Math.floor(n));
+    }
+
+    let excludedRoomKeywords = parseExcludedKeywords(GM_getValue(EXCLUDED_KEYWORDS_KEY, []));
+    let filterMinViewers = parseOptionalViewerBound(GM_getValue(MIN_VIEWERS_KEY, null));
+    let filterMaxViewers = parseOptionalViewerBound(GM_getValue(MAX_VIEWERS_KEY, null));
+    let filterHideFollowed = Boolean(GM_getValue(HIDE_FOLLOWED_KEY, false));
+    let filterHideInMv = Boolean(GM_getValue(HIDE_IN_MV_KEY, false));
+
     const badgeFilterSection = document.createElement('div');
     badgeFilterSection.id = 'fpv-badge-filter-section';
     badgeFilterSection.className = 'filterSection';
@@ -2609,8 +2840,7 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         if (!hiddenRoomBadges.size) return;
         hiddenRoomBadges = new Set();
         GM_setValue(HIDDEN_BADGES_KEY, []);
-        applyHiddenBadgeAttrs();
-        syncBadgeFilterUi();
+        applyListCardFilters();
     });
     badgeFilterHdr.append(badgeFilterTitleEl, badgeFilterResetBtn);
 
@@ -2646,8 +2876,7 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             else latest.add(badge.id);
             hiddenRoomBadges = latest;
             GM_setValue(HIDDEN_BADGES_KEY, [...latest].sort());
-            applyHiddenBadgeAttrs();
-            syncBadgeFilterUi();
+            applyListCardFilters();
         });
 
         row.append(cb, dot, nameEl, countEl);
@@ -2661,43 +2890,319 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
 
     badgeFilterSection.append(badgeFilterHdr, badgeFilterList, badgeFilterSummary);
 
+    // Extra Filters section (#1 Exclude Tags/Keywords, #3 Min/Max Viewers, #4 Hide Followed, #5 Hide In Multi-View)
+    const extraFilterSection = document.createElement('div');
+    extraFilterSection.id = 'fpv-extra-filter-section';
+    extraFilterSection.className = 'filterSection';
+
+    const extraFilterHdr = document.createElement('div');
+    extraFilterHdr.className = 'filterSectionHeader fpv-bf-hdr';
+    const extraFilterTitleEl = document.createElement('span');
+    extraFilterTitleEl.textContent = t('extra.sectionTitle');
+    const extraFilterResetBtn = document.createElement('button');
+    extraFilterResetBtn.id = 'fpv-ef-reset';
+    extraFilterResetBtn.className = 'fpv-bf-reset';
+    extraFilterResetBtn.type = 'button';
+    extraFilterResetBtn.textContent = t('extra.reset');
+    extraFilterResetBtn.title = t('extra.resetTitle');
+    extraFilterResetBtn.hidden = true;
+    extraFilterResetBtn.addEventListener('click', () => {
+        excludedRoomKeywords = [];
+        filterMinViewers = null;
+        filterMaxViewers = null;
+        filterHideFollowed = false;
+        filterHideInMv = false;
+        GM_setValue(EXCLUDED_KEYWORDS_KEY, []);
+        GM_setValue(MIN_VIEWERS_KEY, null);
+        GM_setValue(MAX_VIEWERS_KEY, null);
+        GM_setValue(HIDE_FOLLOWED_KEY, false);
+        GM_setValue(HIDE_IN_MV_KEY, false);
+        applyListCardFilters();
+    });
+    extraFilterHdr.append(extraFilterTitleEl, extraFilterResetBtn);
+
+    const extraToggleList = document.createElement('div');
+    extraToggleList.className = 'filterSectionOptions fpv-bf-list';
+
+    const makeExtraToggle = (id) => {
+        const row = document.createElement('label');
+        row.className = 'fpv-bf-item';
+        row.dataset.extraToggle = id;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'fpv-bf-cb';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'fpv-bf-name';
+        const countEl = document.createElement('span');
+        countEl.className = 'fpv-bf-count';
+        countEl.textContent = '0';
+        row.append(cb, nameEl, countEl);
+        return { row, cb, nameEl, countEl };
+    };
+
+    const hideFollowedToggle = makeExtraToggle('followed');
+    hideFollowedToggle.cb.addEventListener('change', () => {
+        filterHideFollowed = hideFollowedToggle.cb.checked;
+        GM_setValue(HIDE_FOLLOWED_KEY, filterHideFollowed);
+        applyListCardFilters();
+    });
+
+    const hideInMvToggle = makeExtraToggle('mv');
+    hideInMvToggle.cb.addEventListener('change', () => {
+        filterHideInMv = hideInMvToggle.cb.checked;
+        GM_setValue(HIDE_IN_MV_KEY, filterHideInMv);
+        applyListCardFilters();
+    });
+    extraToggleList.append(hideFollowedToggle.row, hideInMvToggle.row);
+
+    // Viewers Min / Max group
+    const viewersGroup = document.createElement('div');
+    viewersGroup.className = 'fpv-ef-group';
+    const viewersSublabel = document.createElement('span');
+    viewersSublabel.className = 'fpv-ef-sublabel';
+    const viewersRange = document.createElement('div');
+    viewersRange.className = 'fpv-ef-range';
+
+    const minViewersInput = document.createElement('input');
+    minViewersInput.id = 'fpv-ef-min-viewers';
+    minViewersInput.className = 'fpv-ef-input';
+    minViewersInput.type = 'number';
+    minViewersInput.min = '0';
+    minViewersInput.max = '999999';
+    minViewersInput.step = '10';
+
+    const viewersSep = document.createElement('span');
+    viewersSep.className = 'fpv-ef-sep';
+
+    const maxViewersInput = document.createElement('input');
+    maxViewersInput.id = 'fpv-ef-max-viewers';
+    maxViewersInput.className = 'fpv-ef-input';
+    maxViewersInput.type = 'number';
+    maxViewersInput.min = '0';
+    maxViewersInput.max = '999999';
+    maxViewersInput.step = '10';
+
+    const commitViewerBounds = (persist) => {
+        filterMinViewers = parseOptionalViewerBound(minViewersInput.value);
+        filterMaxViewers = parseOptionalViewerBound(maxViewersInput.value);
+        if (persist) {
+            GM_setValue(MIN_VIEWERS_KEY, filterMinViewers);
+            GM_setValue(MAX_VIEWERS_KEY, filterMaxViewers);
+        }
+        applyListCardFilters({ skipInputSync: !persist });
+    };
+    minViewersInput.addEventListener('input', () => commitViewerBounds(false));
+    minViewersInput.addEventListener('change', () => commitViewerBounds(true));
+    maxViewersInput.addEventListener('input', () => commitViewerBounds(false));
+    maxViewersInput.addEventListener('change', () => commitViewerBounds(true));
+
+    viewersRange.append(minViewersInput, viewersSep, maxViewersInput);
+    viewersGroup.append(viewersSublabel, viewersRange);
+
+    // Exclude Tags / Keywords group
+    const excludeKwGroup = document.createElement('div');
+    excludeKwGroup.className = 'fpv-ef-group';
+    const excludeKwSublabel = document.createElement('span');
+    excludeKwSublabel.className = 'fpv-ef-sublabel';
+
+    const excludeKwForm = document.createElement('form');
+    excludeKwForm.className = 'fpv-ef-kw-form';
+    const excludeKwInput = document.createElement('input');
+    excludeKwInput.id = 'fpv-ef-kw-input';
+    excludeKwInput.className = 'fpv-ef-input';
+    excludeKwInput.type = 'text';
+    excludeKwInput.maxLength = 120;
+    const excludeKwAddBtn = document.createElement('button');
+    excludeKwAddBtn.id = 'fpv-ef-kw-add';
+    excludeKwAddBtn.className = 'fpv-ef-add-btn';
+    excludeKwAddBtn.type = 'submit';
+    excludeKwAddBtn.textContent = '+';
+    excludeKwForm.append(excludeKwInput, excludeKwAddBtn);
+
+    const excludeKwChips = document.createElement('div');
+    excludeKwChips.className = 'fpv-ef-chips';
+
+    excludeKwForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const rawParts = excludeKwInput.value.split(/[,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+        if (!rawParts.length) return;
+        const latest = parseExcludedKeywords(GM_getValue(EXCLUDED_KEYWORDS_KEY, []));
+        const set = new Set(latest);
+        let changed = false;
+        for (const part of rawParts) {
+            const clean = part.slice(0, 60);
+            if (!clean || clean === '#' || set.has(clean) || latest.length >= MAX_EXCLUDED_KEYWORDS) continue;
+            set.add(clean);
+            latest.push(clean);
+            changed = true;
+        }
+        excludeKwInput.value = '';
+        if (changed) {
+            excludedRoomKeywords = latest;
+            GM_setValue(EXCLUDED_KEYWORDS_KEY, excludedRoomKeywords);
+            applyListCardFilters();
+        }
+    });
+
+    excludeKwGroup.append(excludeKwSublabel, excludeKwForm, excludeKwChips);
+
+    const extraFilterSummary = document.createElement('div');
+    extraFilterSummary.className = 'fpv-bf-summary';
+    extraFilterSummary.hidden = true;
+
+    extraFilterSection.append(extraFilterHdr, extraToggleList, viewersGroup, excludeKwGroup, extraFilterSummary);
+
+    function hasAnyExtraFilterActive() {
+        return excludedRoomKeywords.length > 0
+            || filterMinViewers !== null
+            || filterMaxViewers !== null
+            || filterHideFollowed
+            || filterHideInMv;
+    }
+
+    function parseDomCardViewers(card) {
+        const camsEl = card.querySelector('.cams');
+        const txt = camsEl?.textContent?.trim();
+        if (!txt) return null;
+        const parts = txt.split(',');
+        const viewerPart = parts[parts.length - 1] || txt;
+        const digits = viewerPart.replace(/\D+/g, '');
+        if (!digits) return null;
+        const num = Number(digits);
+        return Number.isFinite(num) ? num : null;
+    }
+
+    function cardMatchesExcludedKeyword(slug, fullSubjectLower, tagsSet, parsedRules) {
+        for (const rule of parsedRules) {
+            if (rule.isTagOnly) {
+                if (tagsSet.has(rule.cleanTag)) return true;
+                if (rule.tagRe.test(fullSubjectLower)) return true;
+            } else {
+                if (tagsSet.has(rule.term)) return true;
+                if (fullSubjectLower.includes(rule.term)) return true;
+                if (slug && slug.includes(rule.term)) return true;
+            }
+        }
+        return false;
+    }
+
     function applyHiddenBadgeAttrs() {
         const root = document.documentElement;
         if (!root) return;
         for (const badge of ROOM_STATUS_BADGES) {
             root.toggleAttribute(`data-fpv-hide-${badge.id}`, hiddenRoomBadges.has(badge.id));
         }
-        root.toggleAttribute('data-fpv-badges-hidden', hiddenRoomBadges.size > 0);
-        if (preview && preview.link?.closest('.RoomCard') && getComputedStyle(preview.link.closest('.RoomCard')).display === 'none') {
+        root.toggleAttribute('data-fpv-hide-in-mv', filterHideInMv);
+        const anyActive = hiddenRoomBadges.size > 0 || hasAnyExtraFilterActive();
+        root.toggleAttribute('data-fpv-filters-active', anyActive);
+    }
+
+    function syncListFilterUis({ skipInputSync = false } = {}) {
+        const isFollowedPage = FOLLOWED_ONLINE_PATH.test(location.pathname);
+
+        // Build lookup map from Chaturbate's full SPA roomlist payload (complete subjects, parsed tags, exact viewers & is_following)
+        const stateRooms = Array.isArray(history.state?.rmlstResult?.rooms) ? history.state.rmlstResult.rooms : [];
+        const stateBySlug = new Map();
+        for (const r of stateRooms) {
+            const s = String(r?.username || '').toLowerCase();
+            if (s) stateBySlug.set(s, r);
+        }
+        const followedCacheSet = new Set(
+            followedRoomsCache.map((r) => String(r?.username || '').toLowerCase()).filter(Boolean)
+        );
+
+        const parsedKwRules = excludedRoomKeywords.map((term) => {
+            const isTagOnly = term.startsWith('#');
+            const cleanTag = isTagOnly ? term.slice(1) : term;
+            const escaped = cleanTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return {
+                term,
+                isTagOnly,
+                cleanTag,
+                tagRe: new RegExp(`#${escaped}(?![a-z0-9_])`, 'i'),
+            };
+        });
+
+        const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
+        const badgeCounts = Object.create(null);
+        for (const badge of ROOM_STATUS_BADGES) badgeCounts[badge.id] = 0;
+
+        let badgeHiddenTotal = 0;
+        let extraHiddenTotal = 0;
+        let followedOnPage = 0;
+        let inMvOnPage = 0;
+
+        const needKeywordCheck = parsedKwRules.length > 0;
+        const needViewerCheck = filterMinViewers !== null || filterMaxViewers !== null;
+        const applyFollowedFilter = filterHideFollowed && !isFollowedPage;
+
+        for (const card of cards) {
+            const thumb = card.querySelector('.RoomCardThumbnail[data-room]');
+            const slug = thumb?.dataset.room?.toLowerCase() || '';
+            const stateRoom = slug ? stateBySlug.get(slug) : null;
+
+            let hiddenByBadge = false;
+            for (const badge of ROOM_STATUS_BADGES) {
+                if (card.querySelector(badge.selector)) {
+                    badgeCounts[badge.id] += 1;
+                    if (hiddenRoomBadges.has(badge.id)) hiddenByBadge = true;
+                }
+            }
+            if (hiddenByBadge) badgeHiddenTotal += 1;
+
+            const isInMv = Boolean(thumb?.hasAttribute('data-fpv-mv-badge'));
+            if (isInMv) inMvOnPage += 1;
+
+            const isFollowed = Boolean(stateRoom?.is_following === true || (slug && followedCacheSet.has(slug)));
+            if (isFollowed) followedOnPage += 1;
+
+            let hiddenByJsExtra = false;
+            if (applyFollowedFilter && isFollowed) {
+                hiddenByJsExtra = true;
+            }
+            if (!hiddenByJsExtra && needViewerCheck) {
+                const viewers = typeof stateRoom?.num_users === 'number' && Number.isFinite(stateRoom.num_users)
+                    ? stateRoom.num_users
+                    : parseDomCardViewers(card);
+                if (viewers !== null) {
+                    if (filterMinViewers !== null && viewers < filterMinViewers) hiddenByJsExtra = true;
+                    if (filterMaxViewers !== null && viewers > filterMaxViewers) hiddenByJsExtra = true;
+                }
+            }
+            if (!hiddenByJsExtra && needKeywordCheck) {
+                const subjEl = card.querySelector('.RoomCardSubject, .subject');
+                const domSubj = (subjEl?.getAttribute('title') || subjEl?.textContent || '').trim();
+                const fullSubjectLower = (stateRoom?.room_subject || domSubj).toLowerCase();
+                const tagsSet = new Set();
+                if (Array.isArray(stateRoom?.tags)) {
+                    for (const tg of stateRoom.tags) tagsSet.add(String(tg).toLowerCase());
+                }
+                for (const a of card.querySelectorAll('a[href*="/tag/"]')) {
+                    const txt = a.textContent.trim().replace(/^#/, '').toLowerCase();
+                    if (txt) tagsSet.add(txt);
+                }
+                if (cardMatchesExcludedKeyword(slug, fullSubjectLower, tagsSet, parsedKwRules)) {
+                    hiddenByJsExtra = true;
+                }
+            }
+
+            card.toggleAttribute('data-fpv-filtered', hiddenByJsExtra);
+            if (hiddenByJsExtra || (filterHideInMv && isInMv)) extraHiddenTotal += 1;
+        }
+
+        // Clean up hover preview / floating MV button if their card was just hidden
+        if (preview?.link?.closest('.RoomCard') && getComputedStyle(preview.link.closest('.RoomCard')).display === 'none') {
             stopPreview();
         }
         if (hoveredCardThumb?.closest('.RoomCard') && getComputedStyle(hoveredCardThumb.closest('.RoomCard')).display === 'none') {
             hideCardMvButton();
         }
-    }
 
-    function syncBadgeFilterUi() {
+        // Update Status Badges UI
         badgeFilterTitleEl.textContent = t('badge.sectionTitle');
         badgeFilterResetBtn.textContent = t('badge.reset');
         badgeFilterResetBtn.title = t('badge.resetTitle');
         badgeFilterResetBtn.hidden = hiddenRoomBadges.size === 0;
-
-        const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
-        const counts = Object.create(null);
-        for (const badge of ROOM_STATUS_BADGES) counts[badge.id] = 0;
-        let hiddenTotal = 0;
-
-        for (const card of cards) {
-            let cardHidden = false;
-            for (const badge of ROOM_STATUS_BADGES) {
-                if (card.querySelector(badge.selector)) {
-                    counts[badge.id] += 1;
-                    if (hiddenRoomBadges.has(badge.id)) cardHidden = true;
-                }
-            }
-            if (cardHidden) hiddenTotal += 1;
-        }
-
         for (const { row, cb, nameEl, countEl, badge } of badgeRowMap.values()) {
             const label = t(badge.labelKey);
             const isHidden = hiddenRoomBadges.has(badge.id);
@@ -2705,28 +3210,142 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             row.toggleAttribute('data-hidden-badge', isHidden);
             row.title = t('badge.itemTitle', { label });
             nameEl.textContent = label;
-            countEl.textContent = String(counts[badge.id]);
+            countEl.textContent = String(badgeCounts[badge.id]);
         }
-
-        if (hiddenTotal > 0) {
-            badgeFilterSummary.textContent = hiddenTotal === 1
+        if (badgeHiddenTotal > 0) {
+            badgeFilterSummary.textContent = badgeHiddenTotal === 1
                 ? t('badge.hiddenSingle')
-                : t('badge.hiddenPlural', { count: hiddenTotal });
+                : t('badge.hiddenPlural', { count: badgeHiddenTotal });
             badgeFilterSummary.hidden = false;
         } else {
             badgeFilterSummary.hidden = true;
         }
+
+        // Update Extra Filters UI
+        extraFilterTitleEl.textContent = t('extra.sectionTitle');
+        extraFilterResetBtn.textContent = t('extra.reset');
+        extraFilterResetBtn.title = t('extra.resetTitle');
+        extraFilterResetBtn.hidden = !hasAnyExtraFilterActive();
+
+        hideFollowedToggle.nameEl.textContent = t('extra.hideFollowed');
+        hideFollowedToggle.cb.checked = filterHideFollowed;
+        hideFollowedToggle.cb.disabled = isFollowedPage;
+        hideFollowedToggle.row.toggleAttribute('data-disabled', isFollowedPage);
+        hideFollowedToggle.row.toggleAttribute('data-active-filter', applyFollowedFilter);
+        hideFollowedToggle.row.title = isFollowedPage
+            ? t('extra.hideFollowedDisabledTitle')
+            : t('extra.hideFollowedTitle');
+        hideFollowedToggle.countEl.textContent = String(followedOnPage);
+
+        hideInMvToggle.nameEl.textContent = t('extra.hideInMv');
+        hideInMvToggle.cb.checked = filterHideInMv;
+        hideInMvToggle.row.toggleAttribute('data-active-filter', filterHideInMv);
+        hideInMvToggle.row.title = t('extra.hideInMvTitle');
+        hideInMvToggle.countEl.textContent = String(inMvOnPage);
+
+        viewersSublabel.textContent = t('extra.viewersLabel');
+        minViewersInput.placeholder = t('extra.viewersMinPh');
+        maxViewersInput.placeholder = t('extra.viewersMaxPh');
+        viewersSep.textContent = t('extra.viewersSep');
+        if (!skipInputSync) {
+            const desiredMin = filterMinViewers === null ? '' : String(filterMinViewers);
+            const desiredMax = filterMaxViewers === null ? '' : String(filterMaxViewers);
+            if (document.activeElement !== minViewersInput && minViewersInput.value !== desiredMin) {
+                minViewersInput.value = desiredMin;
+            }
+            if (document.activeElement !== maxViewersInput && maxViewersInput.value !== desiredMax) {
+                maxViewersInput.value = desiredMax;
+            }
+        }
+
+        excludeKwSublabel.textContent = t('extra.excludeLabel');
+        excludeKwInput.placeholder = t('extra.excludePh');
+        excludeKwAddBtn.title = t('extra.excludeAddTitle');
+
+        const chipSig = excludedRoomKeywords.join('\0') + '|' + activeLocale();
+        if (excludeKwChips.dataset.sig !== chipSig) {
+            excludeKwChips.dataset.sig = chipSig;
+            excludeKwChips.textContent = '';
+            for (const term of excludedRoomKeywords) {
+                const chip = document.createElement('button');
+                chip.className = 'fpv-ef-chip';
+                chip.type = 'button';
+                chip.textContent = `${term} ✕`;
+                chip.title = t('extra.excludeChipTitle', { term });
+                chip.addEventListener('click', () => {
+                    const latest = parseExcludedKeywords(GM_getValue(EXCLUDED_KEYWORDS_KEY, [])).filter((x) => x !== term);
+                    excludedRoomKeywords = latest;
+                    GM_setValue(EXCLUDED_KEYWORDS_KEY, excludedRoomKeywords);
+                    applyListCardFilters();
+                });
+                excludeKwChips.append(chip);
+            }
+        }
+
+        if (extraHiddenTotal > 0) {
+            extraFilterSummary.textContent = extraHiddenTotal === 1
+                ? t('extra.hiddenSingle')
+                : t('extra.hiddenPlural', { count: extraHiddenTotal });
+            extraFilterSummary.hidden = false;
+        } else {
+            extraFilterSummary.hidden = true;
+        }
+
+        // Fallback: if hideFollowed is active on a non-SPA page without state rooms, load followed cache once
+        if (applyFollowedFilter && stateBySlug.size === 0 && followedRoomsCache.length === 0
+            && performance.now() - lastFollowedFetchAt > 30000) {
+            fetchFollowedOnlineRooms(false).then(() => applyListCardFilters()).catch(() => {});
+        }
+    }
+
+    function applyListCardFilters(opts = {}) {
+        applyHiddenBadgeAttrs();
+        syncListFilterUis(opts);
+    }
+
+    function syncBadgeFilterUi() {
+        syncListFilterUis();
+    }
+
+    let listGridObserver = null;
+    let observedRoomGrid = null;
+    let listFilterRaf = 0;
+
+    function scheduleListFilterSync() {
+        if (listFilterRaf) return;
+        listFilterRaf = requestAnimationFrame(() => {
+            listFilterRaf = 0;
+            if (document.documentElement?.hasAttribute('data-fpv-list')) {
+                syncNativeFilterPanel();
+            }
+        });
+    }
+
+    function ensureRoomGridObserver() {
+        const grid = document.querySelector('#roomlist_root .RoomCardGrid');
+        if (grid === observedRoomGrid) return;
+        listGridObserver?.disconnect();
+        observedRoomGrid = grid;
+        if (grid) {
+            listGridObserver = new MutationObserver(() => scheduleListFilterSync());
+            listGridObserver.observe(grid, { childList: true });
+        }
     }
 
     function syncNativeFilterPanel() {
+        ensureRoomGridObserver();
         const panel = document.querySelector('.homepageFilterPanel');
-        if (!panel) return;
-        if (badgeFilterSection.parentElement !== panel) {
-            const closeBtn = panel.querySelector(':scope > .closeButton');
-            if (closeBtn) closeBtn.after(badgeFilterSection);
-            else panel.prepend(badgeFilterSection);
+        if (panel) {
+            if (badgeFilterSection.parentElement !== panel) {
+                const closeBtn = panel.querySelector(':scope > .closeButton');
+                if (closeBtn) closeBtn.after(badgeFilterSection);
+                else panel.prepend(badgeFilterSection);
+            }
+            if (extraFilterSection.parentElement !== panel || extraFilterSection.previousElementSibling !== badgeFilterSection) {
+                badgeFilterSection.after(extraFilterSection);
+            }
         }
-        syncBadgeFilterUi();
+        applyListCardFilters();
     }
 
     function isListPage() {
@@ -2761,9 +3380,9 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         const followed = list && FOLLOWED_ONLINE_PATH.test(location.pathname);
         root.toggleAttribute('data-fpv-list', list);
         root.toggleAttribute('data-fpv-followed', followed);
-        applyHiddenBadgeAttrs();
-        if (list) syncNativeFilterPanel();
         syncCardBadgesAndBars();
+        if (list) syncNativeFilterPanel();
+        else applyHiddenBadgeAttrs();
         if (preview && (!list || isMultiViewOpen() || !preview.link.isConnected || !preview.link.matches(':hover')
             || location.pathname.includes('/offline'))) stopPreview();
     }
@@ -3759,6 +4378,11 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
             uiLocale: uiLocalePref,
             cardWidth,
             hiddenRoomBadges: [...hiddenRoomBadges].sort(),
+            excludedRoomKeywords: [...excludedRoomKeywords],
+            filterMinViewers,
+            filterMaxViewers,
+            filterHideFollowed,
+            filterHideInMv,
             mvVolume: mvState.volume,
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
@@ -3843,9 +4467,28 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         if (Array.isArray(parsed.hiddenRoomBadges)) {
             hiddenRoomBadges = parseHiddenBadges(parsed.hiddenRoomBadges.slice(0, 32));
             GM_setValue(HIDDEN_BADGES_KEY, [...hiddenRoomBadges].sort());
-            applyHiddenBadgeAttrs();
-            syncBadgeFilterUi();
         }
+        if (Array.isArray(parsed.excludedRoomKeywords)) {
+            excludedRoomKeywords = parseExcludedKeywords(parsed.excludedRoomKeywords.slice(0, MAX_EXCLUDED_KEYWORDS));
+            GM_setValue(EXCLUDED_KEYWORDS_KEY, excludedRoomKeywords);
+        }
+        if (parsed.filterMinViewers === null || (typeof parsed.filterMinViewers === 'number' && Number.isFinite(parsed.filterMinViewers))) {
+            filterMinViewers = parseOptionalViewerBound(parsed.filterMinViewers);
+            GM_setValue(MIN_VIEWERS_KEY, filterMinViewers);
+        }
+        if (parsed.filterMaxViewers === null || (typeof parsed.filterMaxViewers === 'number' && Number.isFinite(parsed.filterMaxViewers))) {
+            filterMaxViewers = parseOptionalViewerBound(parsed.filterMaxViewers);
+            GM_setValue(MAX_VIEWERS_KEY, filterMaxViewers);
+        }
+        if (typeof parsed.filterHideFollowed === 'boolean') {
+            filterHideFollowed = parsed.filterHideFollowed;
+            GM_setValue(HIDE_FOLLOWED_KEY, filterHideFollowed);
+        }
+        if (typeof parsed.filterHideInMv === 'boolean') {
+            filterHideInMv = parsed.filterHideInMv;
+            GM_setValue(HIDE_IN_MV_KEY, filterHideInMv);
+        }
+        applyListCardFilters();
         if (typeof parsed.mvVolume === 'number' && Number.isFinite(parsed.mvVolume)) {
             mvState.volume = Math.min(1, Math.max(0.05, parsed.mvVolume));
             GM_setValue(MV_VOLUME_KEY, mvState.volume);
@@ -4689,8 +5332,32 @@ ${ROOM_STATUS_BADGES.map((b) => `        html[data-fpv-list][data-fpv-hide-${b.i
         GM_addValueChangeListener(HIDDEN_BADGES_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
             hiddenRoomBadges = parseHiddenBadges(newVal);
-            applyHiddenBadgeAttrs();
-            syncBadgeFilterUi();
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(EXCLUDED_KEYWORDS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            excludedRoomKeywords = parseExcludedKeywords(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(MIN_VIEWERS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            filterMinViewers = parseOptionalViewerBound(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(MAX_VIEWERS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            filterMaxViewers = parseOptionalViewerBound(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(HIDE_FOLLOWED_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            filterHideFollowed = Boolean(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(HIDE_IN_MV_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            filterHideInMv = Boolean(newVal);
+            applyListCardFilters();
         });
     }
 
