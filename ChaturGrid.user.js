@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.0.0
+// @version      1.0.1
 // @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, drag-to-swap/replace, quick-filter, auto-replace, live stream stats, account-ID video & audio filters, and private-show auto-reconnect.
 // @author       Pheromir
 // @license      MIT
@@ -134,6 +134,8 @@
             'toast.arIncluded': '↻ {label} re-enabled for auto-replace',
             'toast.arEnabled': '↻ Auto-Replace active (Offline > 10s / Private > 60s)',
             'toast.arDisabled': 'Auto-Replace disabled',
+            'toast.mvClosedUndoSingle': 'Multi-View closed (1 cam) – press Back to restore',
+            'toast.mvClosedUndo': 'Multi-View closed ({count} cams) – press Back to restore',
 
             // Multi-View Drawer
             'drawer.title': 'Manage streams ({count}/{max})',
@@ -168,6 +170,7 @@
             'stage.emptyTitle': 'Multi-View ready (up to {max} streams)',
             'stage.emptyBody': 'Pick open browser tabs or followed cams on the right, enter any room name/URL, or send rooms from other Chaturbate tabs using "↗ To Multi-View".',
             'stage.loadTop4': 'Load top 4 followed cams',
+            'stage.restoreLast': '↺ Restore last session ({count})',
             'tile.gripTitle': 'Drag onto another tile to swap positions',
             'tile.prevTitle': 'Previous cam (←)',
             'tile.nextTitle': 'Next cam (→)',
@@ -238,6 +241,7 @@
     const MV_ONLY_PUBLIC_KEY = 'mvOnlyPublic';
     const MV_AUTO_REPLACE_KEY = 'mvAutoReplace';
     const MV_AUTO_REPLACE_EXCLUDE_KEY = 'mvAutoReplaceExcluded';
+    const MV_LAST_SESSION_KEY = 'mvLastSession';
     const MAX_MV_TILES = 9;
     const MV_HOST_TTL_MS = 15000;
     const MV_STALL_MS = 6500;
@@ -1147,6 +1151,13 @@
             margin: 0 0 14px;
             font-size: 12px;
             line-height: 1.5;
+        }
+        .fpv-mv-empty-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
         }
         .fpv-mv-tile {
             position: relative;
@@ -2995,7 +3006,44 @@
         emitBus('tab-status', { slug: room, label, icon });
     }
 
+    function loadLastMvSession() {
+        const raw = GM_getValue(MV_LAST_SESSION_KEY, null);
+        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rooms)) return null;
+        const rooms = [];
+        const seen = new Set();
+        for (const item of raw.rooms) {
+            const slug = String(item?.slug || '').toLowerCase();
+            if (!slug || !/^\w+$/.test(slug) || NOT_ROOMS.includes(slug) || seen.has(slug)) continue;
+            seen.add(slug);
+            rooms.push({ slug, label: String(item?.label || slug) });
+            if (rooms.length >= MAX_MV_TILES) break;
+        }
+        if (!rooms.length) return null;
+        const layout = raw.layout === 'solo' || raw.layout === 'focus' ? raw.layout : 'grid';
+        const focusedSlug = typeof raw.focusedSlug === 'string' && seen.has(raw.focusedSlug.toLowerCase())
+            ? raw.focusedSlug.toLowerCase()
+            : null;
+        return {
+            rooms,
+            layout: rooms.length >= 2 ? layout : 'grid',
+            focusedSlug,
+            drawerOpen: typeof raw.drawerOpen === 'boolean' ? raw.drawerOpen : null,
+        };
+    }
+
+    function saveLastMvSession() {
+        if (!mvState.tiles.length) return;
+        GM_setValue(MV_LAST_SESSION_KEY, {
+            rooms: mvState.tiles.map((t) => ({ slug: t.slug, label: t.label || t.slug })),
+            layout: mvState.layout,
+            focusedSlug: mvState.focusedSlug,
+            drawerOpen: mvState.drawerOpen,
+            savedAt: Date.now(),
+        });
+    }
+
     function handleTabPageHide() {
+        if (mvState.open && mvState.tiles.length > 0) saveLastMvSession();
         clearHostStateIfOwned();
         if (room || lastAnnouncedSignature) {
             emitBus('tab-leave', {});
@@ -4191,14 +4239,38 @@
                 h3.textContent = t('stage.emptyTitle', { max: MAX_MV_TILES });
                 const p = document.createElement('p');
                 p.textContent = t('stage.emptyBody');
+                const actionsWrap = document.createElement('div');
+                actionsWrap.className = 'fpv-mv-empty-actions';
+                emptyEl.append(h3, p, actionsWrap);
+                mvStage.append(emptyEl);
+            }
+            const actionsWrap = emptyEl.querySelector('.fpv-mv-empty-actions');
+            if (actionsWrap) {
+                actionsWrap.textContent = '';
+                const lastSession = loadLastMvSession();
+                if (lastSession) {
+                    const restoreBtn = document.createElement('button');
+                    restoreBtn.className = 'fpv-mv-qbtn';
+                    restoreBtn.type = 'button';
+                    restoreBtn.dataset.primary = '';
+                    restoreBtn.textContent = t('stage.restoreLast', { count: lastSession.rooms.length });
+                    restoreBtn.addEventListener('click', () => {
+                        openMultiView(lastSession.rooms, {
+                            fromUrl: true,
+                            layout: lastSession.layout,
+                            focusedSlug: lastSession.focusedSlug,
+                            drawerOpen: lastSession.drawerOpen,
+                        });
+                    });
+                    actionsWrap.append(restoreBtn);
+                }
                 const top4Btn = document.createElement('button');
                 top4Btn.className = 'fpv-mv-qbtn';
                 top4Btn.type = 'button';
-                top4Btn.dataset.primary = '';
+                if (!lastSession) top4Btn.dataset.primary = '';
                 top4Btn.textContent = t('stage.loadTop4');
                 top4Btn.addEventListener('click', () => fillTopFollowedCams(4));
-                emptyEl.append(h3, p, top4Btn);
-                mvStage.append(emptyEl);
+                actionsWrap.append(top4Btn);
             }
         } else if (emptyEl) {
             emptyEl.remove();
@@ -4894,11 +4966,9 @@
     function closeMultiView(options = {}) {
         if (!mvState.open) return;
         const { fromPopState = false } = options;
-        if (!fromPopState && mvPushedHistory) {
-            mvPushedHistory = false;
-            history.back();
-            return;
-        }
+        const closedCount = mvState.tiles.length;
+        if (closedCount > 0) saveLastMvSession();
+
         mvPushedHistory = false;
         pendingMvHistoryPush = false;
         clearSoloUiIdle();
@@ -4928,10 +4998,22 @@
             if (location.pathname + location.search + location.hash !== restoreTarget) {
                 isUpdatingMvUrl = true;
                 try {
-                    history.replaceState(null, '', restoreTarget);
+                    if (closedCount > 0) {
+                        history.pushState({ fpvMvClosed: true }, '', restoreTarget);
+                    } else {
+                        history.replaceState(null, '', restoreTarget);
+                    }
                 } catch {} finally {
                     isUpdatingMvUrl = false;
                 }
+            }
+            if (closedCount > 0) {
+                showToast(
+                    closedCount === 1
+                        ? t('toast.mvClosedUndoSingle')
+                        : t('toast.mvClosedUndo', { count: closedCount }),
+                    3600
+                );
             }
         }
         mvOriginRoom = null;
@@ -5964,6 +6046,20 @@
         if (mvState.open && !spec) {
             closeMultiView({ fromPopState: true });
             return;
+        }
+        if (mvState.open && spec) {
+            const curKey = mvState.tiles.map((t) => t.slug).join(',');
+            const nextKey = spec.rooms.map((r) => r.slug).join(',');
+            if (curKey !== nextKey || mvState.layout !== spec.layout || mvState.focusedSlug !== spec.focusedSlug) {
+                closeMultiView({ fromPopState: true });
+                openMultiView(spec.rooms, {
+                    fromUrl: true,
+                    layout: spec.layout,
+                    focusedSlug: spec.focusedSlug,
+                    drawerOpen: spec.drawerOpen,
+                });
+                return;
+            }
         }
         if (!mvState.open && spec && document.body) {
             openMultiView(spec.rooms, {
