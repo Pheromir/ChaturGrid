@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.1.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, drag-to-swap/replace, quick-filter, auto-replace, live stream stats, account-ID video & audio filters, and private-show auto-reconnect.
+// @version      1.2.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -17,6 +17,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_addValueChangeListener
+// @grant        GM_registerMenuCommand
 // @noframes
 // ==/UserScript==
 
@@ -35,9 +36,10 @@
             'list.openMvTitle': 'Open Multi-View split-screen in this tab',
             'list.mvLabel': 'Multi-View',
             'list.mvLabelCount': 'Multi-View ({count})',
+            'list.settingsTitle': 'ChaturGrid Settings',
 
             // Video & Audio Filter Panel
-            'filter.btnTitle': 'Video & Audio adjustments (Brightness / Contrast / Saturation / Mono / Compressor)',
+            'filter.btnTitle': 'Video, Transform & Audio presets (Brightness / Contrast / Saturation / Zoom / Fill / Flip / Rotate / Audio)',
             'filter.title': 'Video & Audio: {label}',
             'filter.uidResolved': 'Account ID: {uid} (preserved across username changes)',
             'filter.uidPending': 'Resolving account ID…',
@@ -46,6 +48,14 @@
             'filter.brightness': 'Brightness',
             'filter.contrast': 'Contrast',
             'filter.saturation': 'Saturation',
+            'filter.zoom': 'Zoom',
+            'filter.transform.fill': '⤢ Fill',
+            'filter.transform.fillTitle': 'Crop to fill container (removes black bars on portrait/vertical streams)',
+            'filter.transform.flip': '⇄ Flip',
+            'filter.transform.flipTitle': 'Mirror video horizontally',
+            'filter.transform.rotate': '↻ Rotate',
+            'filter.transform.rotateDeg': '↻ {deg}°',
+            'filter.transform.rotateTitle': 'Rotate video 90° clockwise (0° / 90° / 180° / 270°)',
             'filter.audio.stereo': 'Stereo',
             'filter.audio.stereoTitle': 'Original stereo',
             'filter.audio.mono': 'Mono',
@@ -58,13 +68,33 @@
             'filter.audio.compTitle': 'Dynamics compressor: tames loud peaks (e.g. tip alerts) and lifts quiet speech',
             'filter.audio.on': 'On',
             'filter.audio.off': 'Off',
-            'filter.presetSingle': '1 Preset',
-            'filter.presetPlural': '{count} Presets',
 
-            // Backup Export / Import
-            'backup.export': '⬇ Export',
-            'backup.exportTitle': 'Save all stored account filters & settings as JSON',
-            'backup.import': '⬆ Import',
+            // Settings Modal & Backup
+            'menu.settings': '⚙ ChaturGrid Settings',
+            'hud.settingsTitle': 'ChaturGrid Settings (Language, Auto-Replace timers, Backup)',
+            'settings.title': 'ChaturGrid Settings',
+            'settings.closeTitle': 'Close settings (Esc)',
+            'settings.secGeneral': 'General',
+            'settings.language': 'Language',
+            'settings.langAuto': 'Auto ({lang})',
+            'settings.langEn': 'English',
+            'settings.langDe': 'Deutsch',
+            'settings.secAutoReplace': 'Multi-View & Auto-Replace',
+            'settings.arOfflineLabel': 'Offline delay',
+            'settings.arOfflineHint': 'Seconds before an offline tile is replaced (5–300 s)',
+            'settings.arPrivateLabel': 'Private / Hidden delay',
+            'settings.arPrivateHint': 'Seconds before a private/ticket/password tile is replaced (10–600 s)',
+            'settings.arResetTimers': 'Reset defaults',
+            'settings.arExcludedLabel': 'Excluded from Auto-Replace ({count})',
+            'settings.arExcludedEmpty': 'No channels excluded.',
+            'settings.arClearExcluded': 'Clear all',
+            'settings.arRemoveChipTitle': 'Allow {slug} for Auto-Replace again',
+            'settings.secBackup': 'Data & Backup',
+            'settings.backupSummary': '{filters} room presets · {uids} account IDs',
+            'settings.unitSec': 's',
+            'backup.export': '⬇ Export JSON',
+            'backup.exportTitle': 'Save all stored account presets & settings as JSON',
+            'backup.import': '⬆ Import JSON',
             'backup.importTitle': 'Load a JSON backup and merge with current settings',
             'backup.exportedToast': '✓ Backup exported ({filters} presets, {uids} account IDs)',
             'backup.importedToast': '✓ Imported: {filters} presets, {uids} account IDs',
@@ -132,8 +162,11 @@
             'toast.autoReplaced': '↻ {old} → {next} (auto-replaced)',
             'toast.arExcluded': '🚫 {label} excluded from auto-replace',
             'toast.arIncluded': '↻ {label} re-enabled for auto-replace',
-            'toast.arEnabled': '↻ Auto-Replace active (Offline > 10s / Private > 60s)',
+            'toast.arExcludedCleared': 'Cleared all Auto-Replace exclusions',
+            'toast.arEnabled': '↻ Auto-Replace active (Offline > {off}s / Private > {priv}s)',
             'toast.arDisabled': 'Auto-Replace disabled',
+            'toast.pinned': '📌 {label} pinned (protected from Auto-Replace)',
+            'toast.unpinned': 'Unpinned {label}',
             'toast.mvClosedUndoSingle': 'Multi-View closed (1 cam) – press Back to restore',
             'toast.mvClosedUndo': 'Multi-View closed ({count} cams) – press Back to restore',
 
@@ -147,8 +180,8 @@
             'drawer.onlyPublic': '🟢 Public only',
             'drawer.onlyPublicTitle': 'Only show public streams in the followed list',
             'drawer.autoReplace': '↻ Auto-Replace',
-            'drawer.autoReplaceTitle': 'Automatically replace Offline (> 10s) or Private/Ticket (> 60s) tiles with a free followed cam',
-            'drawer.autoReplaceTitleExcluded': 'Automatically replace Offline (> 10s) or Private/Ticket (> 60s) tiles with a free followed cam ({count} excluded)',
+            'drawer.autoReplaceTitle': 'Automatically replace Offline (> {off}s) or Private/Ticket (> {priv}s) tiles with a free followed cam',
+            'drawer.autoReplaceTitleExcluded': 'Automatically replace Offline (> {off}s) or Private/Ticket (> {priv}s) tiles with a free followed cam ({count} excluded)',
             'drawer.openTabsTitle': 'Open Tabs ({count})',
             'drawer.openTabsFiltered': 'Open Tabs ({shown}/{total})',
             'drawer.addAllOpenTabs': 'Add all',
@@ -175,6 +208,8 @@
             'tile.prevTitle': 'Previous cam (←)',
             'tile.nextTitle': 'Next cam (→)',
             'tile.openRoomTitle': 'Open room in new tab',
+            'tile.pinTitle': 'Pin tile (protect from Auto-Replace)',
+            'tile.unpinTitle': 'Pinned (protected from Auto-Replace) – click to unpin',
             'tile.muteTitle': 'Toggle audio for this tile',
             'tile.focusTitle': 'Enlarge (1+N Focus) / back to grid',
             'tile.soloEnterTitle': 'Solo full-window view',
@@ -194,6 +229,7 @@
             'tile.retrying': '🟡 {label} – retrying connection…',
             'tile.arSearching': 'Finding next free followed cam…',
             'tile.arCountdown': 'Auto-replacing in {sec}s…',
+            'tile.arPinned': '📌 Pinned – auto-replace skipped',
 
             // Room Status Labels
             'status.password': 'Password',
@@ -208,17 +244,245 @@
             // Tab Title
             'title.mv': 'Multi-View',
         },
+        de: {
+            // Card size & list page
+            'list.cardWidthTitle': 'Kachelbreite (Doppelklick zum Zurücksetzen)',
+            'list.cardWidthAria': 'Kachelbreite',
+            'list.openMvTitle': 'Multi-View Split-Screen in diesem Tab öffnen',
+            'list.mvLabel': 'Multi-View',
+            'list.mvLabelCount': 'Multi-View ({count})',
+            'list.settingsTitle': 'ChaturGrid-Einstellungen',
+
+            // Video & Audio Filter Panel
+            'filter.btnTitle': 'Video-, Transform- & Audio-Presets (Helligkeit / Kontrast / Sättigung / Zoom / Fill / Spiegeln / Drehen / Audio)',
+            'filter.title': 'Video & Audio: {label}',
+            'filter.uidResolved': 'Account-ID: {uid} (bleibt bei Namensänderung erhalten)',
+            'filter.uidPending': 'Account-ID wird ermittelt…',
+            'filter.reset': 'Reset',
+            'filter.dblClickReset': 'Doppelklick zum Zurücksetzen',
+            'filter.brightness': 'Helligkeit',
+            'filter.contrast': 'Kontrast',
+            'filter.saturation': 'Sättigung',
+            'filter.zoom': 'Zoom',
+            'filter.transform.fill': '⤢ Ausfüllen',
+            'filter.transform.fillTitle': 'Zuschneiden zum Ausfüllen (entfernt schwarze Ränder bei Hochkant-Streams)',
+            'filter.transform.flip': '⇄ Spiegeln',
+            'filter.transform.flipTitle': 'Video horizontal spiegeln',
+            'filter.transform.rotate': '↻ Drehen',
+            'filter.transform.rotateDeg': '↻ {deg}°',
+            'filter.transform.rotateTitle': 'Video um 90° im Uhrzeigersinn drehen (0° / 90° / 180° / 270°)',
+            'filter.audio.stereo': 'Stereo',
+            'filter.audio.stereoTitle': 'Originales Stereo',
+            'filter.audio.mono': 'Mono',
+            'filter.audio.monoTitle': 'Mono (Links + Rechts auf beide Kanäle mischen)',
+            'filter.audio.left': 'Links',
+            'filter.audio.leftTitle': 'Nur linker Kanal (auf beide Ohren)',
+            'filter.audio.right': 'Rechts',
+            'filter.audio.rightTitle': 'Nur rechter Kanal (auf beide Ohren)',
+            'filter.audio.compLabel': '⚡ Kompressor',
+            'filter.audio.compTitle': 'Dynamik-Kompressor: dämpft laute Spitzen (z. B. Tip-Alerts) und hebt leise Stimmen an',
+            'filter.audio.on': 'An',
+            'filter.audio.off': 'Aus',
+
+            // Settings Modal & Backup
+            'menu.settings': '⚙ ChaturGrid-Einstellungen',
+            'hud.settingsTitle': 'ChaturGrid-Einstellungen (Sprache, Auto-Replace-Timer, Backup)',
+            'settings.title': 'ChaturGrid-Einstellungen',
+            'settings.closeTitle': 'Einstellungen schließen (Esc)',
+            'settings.secGeneral': 'Allgemein',
+            'settings.language': 'Sprache',
+            'settings.langAuto': 'Auto ({lang})',
+            'settings.langEn': 'English',
+            'settings.langDe': 'Deutsch',
+            'settings.secAutoReplace': 'Multi-View & Auto-Replace',
+            'settings.arOfflineLabel': 'Offline-Wartezeit',
+            'settings.arOfflineHint': 'Sekunden bis eine Offline-Kachel ersetzt wird (5–300 s)',
+            'settings.arPrivateLabel': 'Privat-/Hidden-Wartezeit',
+            'settings.arPrivateHint': 'Sekunden bis eine Privat-/Ticket-/Passwort-Kachel ersetzt wird (10–600 s)',
+            'settings.arResetTimers': 'Standard',
+            'settings.arExcludedLabel': 'Von Auto-Replace ausgeschlossen ({count})',
+            'settings.arExcludedEmpty': 'Keine Kanäle ausgeschlossen.',
+            'settings.arClearExcluded': 'Alle entfernen',
+            'settings.arRemoveChipTitle': '{slug} wieder für Auto-Replace zulassen',
+            'settings.secBackup': 'Daten & Backup',
+            'settings.backupSummary': '{filters} Raum-Presets · {uids} Account-IDs',
+            'settings.unitSec': 's',
+            'backup.export': '⬇ JSON exportieren',
+            'backup.exportTitle': 'Alle gespeicherten Raum-Presets & Einstellungen als JSON speichern',
+            'backup.import': '⬆ JSON importieren',
+            'backup.importTitle': 'JSON-Backup laden und mit aktuellen Einstellungen zusammenführen',
+            'backup.exportedToast': '✓ Backup exportiert ({filters} Presets, {uids} Account-IDs)',
+            'backup.importedToast': '✓ Importiert: {filters} Presets, {uids} Account-IDs',
+            'backup.invalidToast': 'Ungültige JSON-Backup-Datei',
+            'backup.readErrorToast': 'Backup-Datei konnte nicht gelesen werden',
+
+            // Stats OSD & Pills
+            'stats.drops': '{count} Drops',
+            'stats.bitrate': '{mbps} Mbit/s',
+            'stats.buffer': 'Puffer: {sec} s',
+            'stats.dropsDetail': 'Drops: {dropped}{total}',
+            'stats.noStream': 'Kein aktiver Videostream',
+            'stats.active': 'Aktiv',
+
+            // HUD Buttons
+            'hud.openMvTitle': 'Multi-View Split-Screen hier starten',
+            'hud.openMvQueuedTitle': 'Multi-View hier mit {count} vorgemerkten Streams starten',
+            'hud.sendToMv': '↗ An Multi-View',
+            'hud.inMv': '✓ In Multi-View',
+            'hud.removeFromRemoteTitle': 'Aus offenem Multi-View-Tab entfernen',
+            'hud.sendToRemoteTitle': 'Diesen Raum direkt an den offenen Multi-View-Tab senden (ohne Folgen)',
+            'hud.addToQueue': '+ Multi-View-Liste',
+            'hud.inQueue': '✓ Liste ({count})',
+            'hud.queueTitle': 'Raum für Multi-View vormerken (tabübergreifend, ohne Folgen)',
+            'hud.closeMv': '✕ Schließen',
+            'hud.closeMvTitle': 'Multi-View beenden',
+            'hud.fullPageToggle': 'Vollbild-Video umschalten',
+            'hud.fullPageExitTitle': 'Vollbild-Video beenden (Chat anzeigen)',
+            'hud.fullPageEnterTitle': 'Video im Vollbild-Modus anzeigen',
+            'hud.layoutBackToGrid': '⊞ Zurück zu {grid}',
+            'hud.layoutBackToGridTitle': 'Solo-Ansicht beenden und zurück zu {grid} (Esc)',
+            'hud.layoutFocus': '⊞ 1+{others} Fokus',
+            'hud.layoutGrid': '⊞ {grid}',
+            'hud.layoutSwitchTitle': 'Zwischen {grid} und 1+{others} Fokus-Layout wechseln',
+            'hud.drawerBtn': '+ Cams ({count}/{max})',
+            'hud.drawerBtnTitle': 'Streams verwalten / Offene Tabs & Gefolgte Cams',
+
+            // Room Card Floating Button & Queue Bar
+            'card.badgeLive': '⊞ Live {index}',
+            'card.badgeQueued': '⊞ {index}',
+            'card.inRemote': '✓ Multi-View',
+            'card.sendRemote': '↗ Multi-View',
+            'card.removeRemoteTitle': 'Aus offenem Multi-View-Tab entfernen',
+            'card.sendRemoteTitle': 'Direkt an offenen Multi-View-Tab senden (ohne Folgen)',
+            'card.selected': '✓ Gewählt',
+            'card.select': '⊞ Multi-View',
+            'card.removeQueueTitle': 'Aus Multi-View-Auswahl entfernen',
+            'card.addQueueTitle': 'Für Multi-View auswählen (ohne Folgen)',
+            'queue.openHere': '▶ Hier öffnen',
+            'queue.clearTitle': 'Auswahl leeren',
+            'queue.barText': '⊞ Multi-View ({count}/{max}): {list}',
+
+            // Cross-Tab & Queue Toasts
+            'toast.sentToMv': '✓ {label} an Multi-View gesendet ({count}/{max})',
+            'toast.removedFromMv': 'Aus Multi-View entfernt ({count}/{max})',
+            'toast.alreadyInMv': '{label} ist bereits in Multi-View',
+            'toast.mvFull': 'Multi-View ist voll ({max}/{max})',
+            'toast.maxStreams': 'Maximum von {max} gleichzeitigen Streams erreicht',
+            'toast.removedFromQueue': '{label} aus Multi-View-Auswahl entfernt',
+            'toast.alreadyQueued': '{label} ist bereits vorgemerkt ({count}/{max})',
+            'toast.queueFull': 'Auswahl voll ({max}/{max}) – klicke „Hier öffnen“',
+            'toast.invalidRoom': 'Ungültiger Raumname oder Chaturbate-Link',
+            'toast.invalidDrop': 'Kein gültiger Chaturbate-Raum im gezogenen Link gefunden',
+            'toast.replaced': '⇄ {old} → {next}',
+            'toast.autoReplaced': '↻ {old} → {next} (automatisch ersetzt)',
+            'toast.arExcluded': '🚫 {label} von Auto-Replace ausgeschlossen',
+            'toast.arIncluded': '↻ {label} wieder für Auto-Replace aktiviert',
+            'toast.arExcludedCleared': 'Alle Auto-Replace-Ausschlüsse entfernt',
+            'toast.arEnabled': '↻ Auto-Replace aktiv (Offline > {off}s / Privat > {priv}s)',
+            'toast.arDisabled': 'Auto-Replace deaktiviert',
+            'toast.pinned': '📌 {label} angepinnt (vor Auto-Replace geschützt)',
+            'toast.unpinned': 'Pin für {label} gelöst',
+            'toast.mvClosedUndoSingle': 'Multi-View geschlossen (1 Cam) – „Zurück“ stellt wieder her',
+            'toast.mvClosedUndo': 'Multi-View geschlossen ({count} Cams) – „Zurück“ stellt wieder her',
+
+            // Multi-View Drawer
+            'drawer.title': 'Streams verwalten ({count}/{max})',
+            'drawer.titleInitial': 'Streams hinzufügen',
+            'drawer.refreshTitle': 'Offene Tabs & gefolgte Cams aktualisieren',
+            'drawer.addPlaceholder': 'Raumname oder Link eingeben…',
+            'drawer.filterPlaceholder': 'Liste filtern (Name / Tag)…',
+            'drawer.clearSearchTitle': 'Suche leeren',
+            'drawer.onlyPublic': '🟢 Nur Public',
+            'drawer.onlyPublicTitle': 'Nur öffentliche Streams in der Followed-Liste anzeigen',
+            'drawer.autoReplace': '↻ Auto-Replace',
+            'drawer.autoReplaceTitle': 'Offline- (> {off}s) oder Privat-/Ticket-Kacheln (> {priv}s) automatisch durch freie gefolgte Cam ersetzen',
+            'drawer.autoReplaceTitleExcluded': 'Offline- (> {off}s) oder Privat-/Ticket-Kacheln (> {priv}s) automatisch durch freie gefolgte Cam ersetzen ({count} ausgeschlossen)',
+            'drawer.openTabsTitle': 'Offene Tabs ({count})',
+            'drawer.openTabsFiltered': 'Offene Tabs ({shown}/{total})',
+            'drawer.addAllOpenTabs': 'Alle hinzu',
+            'drawer.thisTab': 'Dieser Tab',
+            'drawer.openTab': 'Offener Tab',
+            'drawer.followedTitle': 'Gefolgte Online ({count})',
+            'drawer.followedFiltered': 'Gefolgte Online ({shown}/{total})',
+            'drawer.fillTo': 'Auf {target} füllen',
+            'drawer.fillTop4': 'Top 4 laden',
+            'drawer.viewers': '{count} Zuschauer',
+            'drawer.emptyFollowed': 'Keine gefolgten Online-Cams geladen (oder nicht eingeloggt). Du kannst oben jeden Raumnamen/Link eingeben oder Räume aus anderen Tabs senden.',
+            'drawer.emptyFiltered': 'Keine gefolgten Cams passen zum aktuellen Filter.',
+            'drawer.rowTitle': 'Klicken zum Hinzufügen/Entfernen · Auf aktive Kachel ziehen zum Ersetzen',
+            'drawer.rowActive': '✓ Aktiv',
+            'drawer.arExcludeTitle': 'Von Auto-Replace ausschließen',
+            'drawer.arIncludeTitle': 'Von Auto-Replace ausgeschlossen – klicken zum Wiederzulassen',
+
+            // Multi-View Stage & Tiles
+            'stage.emptyTitle': 'Multi-View bereit (bis zu {max} Streams)',
+            'stage.emptyBody': 'Wähle rechts offene Browser-Tabs oder gefolgte Cams aus, gib einen Raumnamen/Link ein oder sende Räume aus anderen Tabs über „↗ An Multi-View“.',
+            'stage.loadTop4': 'Top 4 gefolgte Cams laden',
+            'stage.restoreLast': '↺ Letzte Sitzung wiederherstellen ({count})',
+            'tile.gripTitle': 'Auf andere Kachel ziehen zum Tauschen',
+            'tile.prevTitle': 'Vorherige Cam (←)',
+            'tile.nextTitle': 'Nächste Cam (→)',
+            'tile.openRoomTitle': 'Raum in neuem Tab öffnen',
+            'tile.pinTitle': 'Kachel anpinnen (vor Auto-Replace schützen)',
+            'tile.unpinTitle': 'Angepinnt (vor Auto-Replace geschützt) – zum Lösen klicken',
+            'tile.muteTitle': 'Ton für diese Kachel umschalten',
+            'tile.focusTitle': 'Vergrößern (1+N Fokus) / zurück zum Grid',
+            'tile.soloEnterTitle': 'Solo-Vollbildansicht',
+            'tile.soloExitTitle': 'Zurück zur Grid-Ansicht (Esc)',
+            'tile.reloadTitle': 'Stream neu verbinden',
+            'tile.closeTitle': 'Kachel schließen',
+            'tile.connecting': '🟡 Verbinde mit {label}…',
+            'tile.private': '🔒 {label} – Private Show (verbindet automatisch neu…)',
+            'tile.hidden': '🔒 {label} – Ticket / Hidden Show (verbindet automatisch neu…)',
+            'tile.group': '🔒 {label} – Group Show (verbindet automatisch neu…)',
+            'tile.offline': '🔴 {label} ist offline',
+            'tile.away': '🟡 {label} ist abwesend',
+            'tile.password': '🔒 {label} ist passwortgeschützt',
+            'tile.waiting': '🟡 {label} – warte auf Stream ({status})…',
+            'tile.noSource': 'keine Quelle',
+            'tile.noHls': 'Kein HLS-Support',
+            'tile.retrying': '🟡 {label} – Verbindungsversuch…',
+            'tile.arSearching': 'Suche nächste freie gefolgte Cam…',
+            'tile.arCountdown': 'Auto-Replace in {sec}s…',
+            'tile.arPinned': '📌 Angepinnt – Auto-Replace pausiert',
+
+            // Room Status Labels
+            'status.password': 'Passwort',
+            'status.public': 'Public',
+            'status.away': 'Abwesend',
+            'status.private': 'Privat',
+            'status.hidden': 'Ticket / Hidden',
+            'status.group': 'Group Show',
+            'status.offline': 'Offline',
+            'status.connecting': 'Verbindet…',
+
+            // Tab Title
+            'title.mv': 'Multi-View',
+        },
     };
 
-    function resolveLocale() {
+    const LOCALE_KEY = 'uiLocale';
+    const SUPPORTED_LOCALES = ['auto', 'en', 'de'];
+
+    function detectBrowserLocale() {
         const lang = (navigator.language || DEFAULT_LOCALE).toLowerCase().split('-')[0];
         return I18N[lang] ? lang : DEFAULT_LOCALE;
     }
 
-    const ACTIVE_LOCALE = resolveLocale();
+    function normalizeLocalePref(raw) {
+        const val = typeof raw === 'string' ? raw.trim().toLowerCase() : 'auto';
+        return SUPPORTED_LOCALES.includes(val) ? val : 'auto';
+    }
+
+    let uiLocalePref = normalizeLocalePref(GM_getValue(LOCALE_KEY, 'auto'));
+
+    function activeLocale() {
+        return uiLocalePref === 'auto' ? detectBrowserLocale() : (I18N[uiLocalePref] ? uiLocalePref : DEFAULT_LOCALE);
+    }
 
     function t(key, vars = null) {
-        const dict = I18N[ACTIVE_LOCALE] || I18N[DEFAULT_LOCALE];
+        const locale = activeLocale();
+        const dict = I18N[locale] || I18N[DEFAULT_LOCALE];
         let str = dict[key] ?? I18N[DEFAULT_LOCALE][key] ?? key;
         if (vars) {
             str = str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''));
@@ -242,6 +506,8 @@
     const MV_ONLY_PUBLIC_KEY = 'mvOnlyPublic';
     const MV_AUTO_REPLACE_KEY = 'mvAutoReplace';
     const MV_AUTO_REPLACE_EXCLUDE_KEY = 'mvAutoReplaceExcluded';
+    const MV_AR_OFFLINE_SEC_KEY = 'mvAutoReplaceOfflineSec';
+    const MV_AR_PRIVATE_SEC_KEY = 'mvAutoReplacePrivateSec';
     const MV_LAST_SESSION_KEY = 'mvLastSession';
     const MAX_MV_TILES = 9;
     const MV_HOST_TTL_MS = 15000;
@@ -253,8 +519,29 @@
     const FETCH_TIMEOUT_MS = 10000;
     const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     const MAX_BACKUP_ENTRIES = 2000;
-    const MV_AUTOREPLACE_OFFLINE_MS = 10000;
-    const MV_AUTOREPLACE_PRIVATE_MS = 60000;
+    const DEFAULT_AR_OFFLINE_SEC = 10;
+    const DEFAULT_AR_PRIVATE_SEC = 60;
+    const MIN_AR_OFFLINE_SEC = 5;
+    const MAX_AR_OFFLINE_SEC = 300;
+    const MIN_AR_PRIVATE_SEC = 10;
+    const MAX_AR_PRIVATE_SEC = 600;
+
+    function clampArOfflineSec(val) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return DEFAULT_AR_OFFLINE_SEC;
+        return Math.min(MAX_AR_OFFLINE_SEC, Math.max(MIN_AR_OFFLINE_SEC, Math.round(n)));
+    }
+
+    function clampArPrivateSec(val) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return DEFAULT_AR_PRIVATE_SEC;
+        return Math.min(MAX_AR_PRIVATE_SEC, Math.max(MIN_AR_PRIVATE_SEC, Math.round(n)));
+    }
+
+    let arOfflineSec = clampArOfflineSec(GM_getValue(MV_AR_OFFLINE_SEC_KEY, DEFAULT_AR_OFFLINE_SEC));
+    let arPrivateSec = clampArPrivateSec(GM_getValue(MV_AR_PRIVATE_SEC_KEY, DEFAULT_AR_PRIVATE_SEC));
+    const getAutoReplaceOfflineMs = () => arOfflineSec * 1000;
+    const getAutoReplacePrivateMs = () => arPrivateSec * 1000;
     const ALL_THUMBNAILS = '.RoomCardGrid .RoomCardThumbnail[data-room]';
     const HOVER_DELAY_MS = 220;     // skip cards the pointer only crosses
     const STREAM_TIMEOUT_MS = 4500; // keep snapshots if live playback is slow
@@ -403,7 +690,6 @@
             padding: 0 !important;
             border: 0 !important;
             box-sizing: border-box !important;
-            transform: none !important;
             translate: none !important;
             scale: none !important;
             rotate: none !important;
@@ -415,6 +701,7 @@
             overflow: hidden !important;
             z-index: 999 !important;
             background: #000 !important;
+            transform: none !important;
         }
         html body [${ATTRIBUTE}][${ATTRIBUTE}][${ATTRIBUTE}] > video {
             position: absolute !important;
@@ -422,6 +709,7 @@
             margin: auto !important;
             object-fit: contain !important;
             object-position: center !important;
+            transform-origin: center center !important;
             background: transparent !important;
             z-index: 2147483647 !important;
         }
@@ -615,6 +903,12 @@
             background: #4cc2ff;
             cursor: pointer;
         }
+        .fpv-transform-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+            margin-top: 10px;
+        }
         .fpv-audio-section {
             margin-top: 11px;
             padding-top: 10px;
@@ -691,43 +985,224 @@
             text-transform: uppercase;
             opacity: 0.85;
         }
-        .fpv-filter-footer {
+        .fpv-backup-btn {
+            all: initial;
+            box-sizing: border-box;
+            padding: 6px 11px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.07);
+            color: #d6dfea;
+            font: 600 12px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            cursor: pointer;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        }
+        .fpv-backup-btn:hover {
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(255, 255, 255, 0.35);
+            color: #fff;
+        }
+        #fpv-settings-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483647;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(3, 6, 10, 0.68);
+            backdrop-filter: blur(5px);
+            box-sizing: border-box;
+            font: 500 12px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #fpv-settings-backdrop[hidden] {
+            display: none !important;
+        }
+        #fpv-settings-modal {
+            width: 100%;
+            max-width: 430px;
+            max-height: calc(100vh - 40px);
+            display: flex;
+            flex-direction: column;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(13, 18, 25, 0.97);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+            color: #eef3f8;
+            overflow: hidden;
+        }
+        .fpv-settings-hdr {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 6px;
-            margin-top: 12px;
-            padding-top: 9px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            gap: 10px;
+            padding: 13px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         }
-        #fpv-backup-meta {
+        .fpv-settings-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: 700;
+            color: #fff;
+        }
+        .fpv-settings-title svg {
+            width: 16px;
+            height: 16px;
+            color: #4cc2ff;
+        }
+        .fpv-settings-close {
+            all: initial;
+            box-sizing: border-box;
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.06);
+            color: #cfd8e4;
+            font: 600 12px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .fpv-settings-close:hover {
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff;
+        }
+        .fpv-settings-body {
+            overflow-y: auto;
+            padding: 14px 16px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .fpv-settings-sec {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .fpv-settings-sec + .fpv-settings-sec {
+            padding-top: 14px;
+            border-top: 1px solid rgba(255, 255, 255, 0.09);
+        }
+        .fpv-settings-sec-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
             color: #8fa1b5;
             font-size: 11px;
-            font-variant-numeric: tabular-nums;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
         }
-        .fpv-filter-footer-btns {
+        .fpv-settings-row {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .fpv-settings-label-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+        .fpv-settings-label {
+            color: #e4ebf4;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .fpv-settings-hint {
+            color: #8496aa;
+            font-size: 11px;
+            line-height: 1.3;
+        }
+        .fpv-settings-seg {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+            width: 100%;
+        }
+        .fpv-settings-num-wrap {
+            display: inline-flex;
             align-items: center;
             gap: 5px;
             flex-shrink: 0;
         }
-        .fpv-backup-btn {
+        .fpv-settings-num {
             all: initial;
-            padding: 4px 7px;
-            border-radius: 6px;
+            box-sizing: border-box;
+            width: 66px;
+            height: 28px;
+            padding: 0 8px;
+            border-radius: 7px;
             border: 1px solid rgba(255, 255, 255, 0.2);
             background: rgba(255, 255, 255, 0.07);
-            color: #d6dfea;
+            color: #f3f7fb;
+            font: 600 12px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .fpv-settings-num:focus {
+            border-color: #4cc2ff;
+            background: rgba(255, 255, 255, 0.11);
+        }
+        .fpv-settings-unit {
+            color: #8fa1b5;
+            font-size: 11px;
+        }
+        .fpv-settings-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            max-height: 92px;
+            overflow-y: auto;
+        }
+        .fpv-settings-chip {
+            all: initial;
+            box-sizing: border-box;
+            padding: 3px 8px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 118, 118, 0.45);
+            background: rgba(215, 58, 73, 0.16);
+            color: #ffd0d4;
+            font: 600 11px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+        }
+        .fpv-settings-chip:hover {
+            background: rgba(215, 58, 73, 0.32);
+            border-color: rgba(255, 148, 148, 0.75);
+            color: #fff;
+        }
+        .fpv-settings-backup-btns {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .fpv-settings-link-btn {
+            all: initial;
+            color: #7ad4ff;
             font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
             cursor: pointer;
-            white-space: nowrap;
         }
-        .fpv-backup-btn:hover {
-            background: rgba(255, 255, 255, 0.16);
-            color: #fff;
+        .fpv-settings-link-btn:hover {
+            text-decoration: underline;
+            color: #a8e4ff;
+        }
+        .fpv-settings-link-btn[hidden] {
+            display: none !important;
         }
         .fpv-mv-stats {
             padding: 1px 6px;
@@ -881,7 +1356,8 @@
             font-variant-numeric: tabular-nums;
             cursor: pointer;
         }
-        #fpv-list-mv-btn {
+        #fpv-list-mv-btn,
+        #fpv-list-settings-btn {
             all: initial;
             box-sizing: border-box;
             height: 26px;
@@ -894,23 +1370,32 @@
             font: 600 12px/1 UbuntuMedium, system-ui, -apple-system, Segoe UI, Arial, sans-serif;
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 5px;
             cursor: pointer;
             user-select: none;
             white-space: nowrap;
         }
-        #fpv-list-mv-btn:hover {
+        #fpv-list-settings-btn {
+            width: 26px;
+            padding: 0;
+        }
+        #fpv-list-mv-btn:hover,
+        #fpv-list-settings-btn:hover {
             background: rgba(12, 106, 147, 0.22);
         }
-        .darkmode #fpv-list-mv-btn {
+        .darkmode #fpv-list-mv-btn,
+        .darkmode #fpv-list-settings-btn {
             border-color: rgba(104, 181, 240, 0.45);
             background: rgba(104, 181, 240, 0.14);
             color: #7ec4f8;
         }
-        .darkmode #fpv-list-mv-btn:hover {
+        .darkmode #fpv-list-mv-btn:hover,
+        .darkmode #fpv-list-settings-btn:hover {
             background: rgba(104, 181, 240, 0.26);
         }
-        #fpv-list-mv-btn svg {
+        #fpv-list-mv-btn svg,
+        #fpv-list-settings-btn svg {
             width: 13px;
             height: 13px;
         }
@@ -1260,12 +1745,30 @@
             height: 100% !important;
             display: block !important;
             object-fit: contain !important;
+            transform-origin: center center !important;
             background: transparent !important;
         }
         .fpv-mv-video[data-fpv-ar] {
             width: min(100cqw, calc(100cqh * var(--fpv-ar))) !important;
             height: min(100cqh, calc(100cqw / var(--fpv-ar))) !important;
             object-fit: contain !important;
+        }
+        .fpv-mv-video[data-fpv-fit="cover"] {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+        }
+        .fpv-mv-video[data-fpv-ar][data-fpv-rot90] {
+            width: min(100cqh, calc(100cqw * var(--fpv-ar))) !important;
+            height: min(100cqw, calc(100cqh / var(--fpv-ar))) !important;
+            object-fit: contain !important;
+            flex-shrink: 0 !important;
+        }
+        .fpv-mv-video[data-fpv-ar][data-fpv-rot90][data-fpv-fit="cover"] {
+            width: max(100cqh, calc(100cqw * var(--fpv-ar))) !important;
+            height: max(100cqw, calc(100cqh / var(--fpv-ar))) !important;
+            object-fit: contain !important;
+            flex-shrink: 0 !important;
         }
         .fpv-mv-bar {
             position: absolute;
@@ -1345,6 +1848,11 @@
         .fpv-mv-tbtn[data-on] {
             border-color: #4cc2ff;
             background: rgba(14, 98, 145, 0.9);
+            color: #fff;
+        }
+        .fpv-mv-tbtn[data-pinned] {
+            border-color: #f6b94c;
+            background: rgba(164, 110, 18, 0.88);
             color: #fff;
         }
         .fpv-mv-status {
@@ -1860,7 +2368,12 @@
     listMvBtn.type = 'button';
     listMvBtn.title = t('list.openMvTitle');
 
-    sizeControl.append(sizeIcon, sizeSlider, sizeValue, listMvBtn);
+    const listSettingsBtn = document.createElement('button');
+    listSettingsBtn.id = 'fpv-list-settings-btn';
+    listSettingsBtn.type = 'button';
+    listSettingsBtn.title = t('list.settingsTitle');
+
+    sizeControl.append(sizeIcon, sizeSlider, sizeValue, listMvBtn, listSettingsBtn);
 
     function isListPage() {
         if (effectiveRoom()) return false;
@@ -1920,18 +2433,62 @@
         return svg;
     }
 
+    function createGearIcon() {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 16 16');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.45');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('cx', '8');
+        ring.setAttribute('cy', '8');
+        ring.setAttribute('r', '2.3');
+        const gear = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        gear.setAttribute('d', 'M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1M12.6 8a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0z');
+        svg.append(gear, ring);
+        return svg;
+    }
+
+    listSettingsBtn.append(createGearIcon());
+
     const AUDIO_MODES = ['stereo', 'mono', 'left', 'right'];
+    const VALID_ROTATIONS = [0, 90, 180, 270];
+
+    function defaultFilter() {
+        return {
+            b: 100,
+            c: 100,
+            s: 100,
+            z: 100,
+            fit: 'contain',
+            flip: false,
+            rot: 0,
+            am: 'stereo',
+            comp: false,
+        };
+    }
 
     function sanitizeFilterObj(raw) {
-        const clamp = (val, min, max) => {
-            if (typeof val !== 'number' || !Number.isFinite(val)) return 100;
+        const clamp = (val, min, max, fallback = 100) => {
+            if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
             return Math.min(max, Math.max(min, Math.round(val)));
         };
         const rawAm = typeof raw?.am === 'string' ? raw.am.toLowerCase() : 'stereo';
+        const rawFit = typeof raw?.fit === 'string' ? raw.fit.toLowerCase() : 'contain';
+        const rawRot = typeof raw?.rot === 'number' && Number.isFinite(raw.rot)
+            ? ((Math.round(raw.rot / 90) * 90) % 360 + 360) % 360
+            : 0;
         return {
-            b: clamp(raw?.b, 50, 200),
-            c: clamp(raw?.c, 50, 200),
-            s: clamp(raw?.s, 0, 200),
+            b: clamp(raw?.b, 50, 200, 100),
+            c: clamp(raw?.c, 50, 200, 100),
+            s: clamp(raw?.s, 0, 200, 100),
+            z: clamp(raw?.z, 100, 250, 100),
+            fit: rawFit === 'cover' ? 'cover' : 'contain',
+            flip: raw?.flip === true,
+            rot: VALID_ROTATIONS.includes(rawRot) ? rawRot : 0,
             am: AUDIO_MODES.includes(rawAm) ? rawAm : 'stereo',
             comp: raw?.comp === true,
         };
@@ -1939,6 +2496,10 @@
 
     function compactFilterForStorage(clean) {
         const out = { b: clean.b, c: clean.c, s: clean.s };
+        if (clean.z !== 100) out.z = clean.z;
+        if (clean.fit !== 'contain') out.fit = clean.fit;
+        if (clean.flip) out.flip = true;
+        if (clean.rot !== 0) out.rot = clean.rot;
         if (clean.am !== 'stereo') out.am = clean.am;
         if (clean.comp) out.comp = true;
         return out;
@@ -1956,6 +2517,7 @@
 
     function isDefaultFilter(filter) {
         return filter.b === 100 && filter.c === 100 && filter.s === 100
+            && filter.z === 100 && filter.fit === 'contain' && !filter.flip && filter.rot === 0
             && filter.am === 'stereo' && !filter.comp;
     }
 
@@ -2111,18 +2673,30 @@
 
     function getRoomFilter(roomName) {
         const slug = roomName?.toLowerCase();
-        if (!isValidRoomSlug(slug)) return { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+        if (!isValidRoomSlug(slug)) return defaultFilter();
         const uid = getKnownRoomUid(slug);
         const uidKey = uid ? `uid:${uid}` : null;
         const raw = (uidKey && Object.hasOwn(roomFiltersCache, uidKey) ? roomFiltersCache[uidKey] : null)
             || (Object.hasOwn(roomFiltersCache, slug) ? roomFiltersCache[slug] : null);
-        return raw ? sanitizeFilterObj(raw) : { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+        return raw ? sanitizeFilterObj(raw) : defaultFilter();
     }
 
     function formatFilterCss(filter) {
         return filter.b === 100 && filter.c === 100 && filter.s === 100
             ? 'none'
             : `brightness(${filter.b}%) contrast(${filter.c}%) saturate(${filter.s}%)`;
+    }
+
+    function formatTransformCss(filter, centerTranslate = false) {
+        const parts = [];
+        if (centerTranslate) parts.push('translate(-50%, -50%)');
+        if (filter.z !== 100 || filter.flip) {
+            const sy = filter.z / 100;
+            const sx = filter.flip ? -sy : sy;
+            parts.push(`scale(${sx}, ${sy})`);
+        }
+        if (filter.rot) parts.push(`rotate(${filter.rot}deg)`);
+        return parts.length ? parts.join(' ') : 'none';
     }
 
     // Web Audio API per-video audio filter graph (lazy-attached only when audio filter is active)
@@ -2291,6 +2865,23 @@
             || videoEl.style.getPropertyPriority('filter') !== 'important') {
             videoEl.style.setProperty('filter', val, 'important');
         }
+        if (videoEl.classList.contains('fpv-mv-video')) {
+            if (filter.fit === 'cover') videoEl.setAttribute('data-fpv-fit', 'cover');
+            else videoEl.removeAttribute('data-fpv-fit');
+            const isRot90 = filter.rot === 90 || filter.rot === 270;
+            videoEl.toggleAttribute('data-fpv-rot90', isRot90);
+            const tf = formatTransformCss(filter, false);
+            if (videoEl.style.getPropertyValue('transform') !== tf
+                || videoEl.style.getPropertyPriority('transform') !== 'important') {
+                videoEl.style.setProperty('transform', tf, 'important');
+            }
+        } else if (opts.applyTransform !== false) {
+            const tf = formatTransformCss(filter, Boolean(opts.centerTranslate));
+            if (videoEl.style.getPropertyValue('transform') !== tf
+                || videoEl.style.getPropertyPriority('transform') !== 'important') {
+                videoEl.style.setProperty('transform', tf, 'important');
+            }
+        }
         applyAudioFilter(videoEl, roomName, opts);
     }
 
@@ -2336,6 +2927,7 @@
         ['b', 'filter.brightness', 50, 200],
         ['c', 'filter.contrast', 50, 200],
         ['s', 'filter.saturation', 0, 200],
+        ['z', 'filter.zoom', 100, 250],
     ]) {
         const row = document.createElement('div');
         row.className = 'fpv-filter-row';
@@ -2375,8 +2967,54 @@
 
         row.append(lbl, input, val);
         filterPanel.append(row);
-        filterControlsMap[key] = { input, val };
+        filterControlsMap[key] = { input, val, lbl, labelKey };
     }
+
+    const transformRow = document.createElement('div');
+    transformRow.className = 'fpv-transform-row';
+
+    const fillBtn = document.createElement('button');
+    fillBtn.className = 'fpv-audio-seg-btn';
+    fillBtn.type = 'button';
+    fillBtn.dataset.transform = 'fill';
+    fillBtn.textContent = t('filter.transform.fill');
+    fillBtn.title = t('filter.transform.fillTitle');
+    fillBtn.addEventListener('click', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        const cur = getRoomFilter(target.slug);
+        setRoomFilter(target.slug, { ...cur, fit: cur.fit === 'cover' ? 'contain' : 'cover' }, true);
+    });
+
+    const flipBtn = document.createElement('button');
+    flipBtn.className = 'fpv-audio-seg-btn';
+    flipBtn.type = 'button';
+    flipBtn.dataset.transform = 'flip';
+    flipBtn.textContent = t('filter.transform.flip');
+    flipBtn.title = t('filter.transform.flipTitle');
+    flipBtn.addEventListener('click', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        const cur = getRoomFilter(target.slug);
+        setRoomFilter(target.slug, { ...cur, flip: !cur.flip }, true);
+    });
+
+    const rotateBtn = document.createElement('button');
+    rotateBtn.className = 'fpv-audio-seg-btn';
+    rotateBtn.type = 'button';
+    rotateBtn.dataset.transform = 'rotate';
+    rotateBtn.textContent = t('filter.transform.rotate');
+    rotateBtn.title = t('filter.transform.rotateTitle');
+    rotateBtn.addEventListener('click', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        const cur = getRoomFilter(target.slug);
+        const nextRot = (cur.rot + 90) % 360;
+        setRoomFilter(target.slug, { ...cur, rot: nextRot }, true);
+    });
+
+    transformRow.append(fillBtn, flipBtn, rotateBtn);
+    filterPanel.append(transformRow);
 
     const audioSection = document.createElement('div');
     audioSection.className = 'fpv-audio-section';
@@ -2434,16 +3072,198 @@
     filterReset.addEventListener('click', () => {
         const target = getFilterTarget();
         if (!target) return;
-        setRoomFilter(target.slug, { b: 100, c: 100, s: 100, am: 'stereo', comp: false }, true, { fromUserGesture: true });
+        setRoomFilter(target.slug, defaultFilter(), true, { fromUserGesture: true });
     });
 
-    // JSON Backup Export / Import footer inside #fpv-filter-panel
-    const filterFooter = document.createElement('div');
-    filterFooter.className = 'fpv-filter-footer';
+    // =========================================================================
+    // Dedicated ChaturGrid Settings Modal (Language, Auto-Replace Timers, Backup)
+    // =========================================================================
+    let onLocaleOrTimersChanged = () => {};
+
+    const settingsBtn = document.createElement('button');
+    settingsBtn.id = 'fpv-settings-btn';
+    settingsBtn.className = 'fpv-hud-btn';
+    settingsBtn.type = 'button';
+    settingsBtn.title = t('hud.settingsTitle');
+    settingsBtn.append(createGearIcon());
+
+    const settingsBackdrop = document.createElement('div');
+    settingsBackdrop.id = 'fpv-settings-backdrop';
+    settingsBackdrop.hidden = true;
+
+    const settingsModal = document.createElement('div');
+    settingsModal.id = 'fpv-settings-modal';
+    settingsModal.setAttribute('role', 'dialog');
+    settingsModal.setAttribute('aria-modal', 'true');
+
+    const settingsHdr = document.createElement('div');
+    settingsHdr.className = 'fpv-settings-hdr';
+    const settingsTitleWrap = document.createElement('div');
+    settingsTitleWrap.className = 'fpv-settings-title';
+    const settingsTitleText = document.createElement('span');
+    settingsTitleText.textContent = t('settings.title');
+    settingsTitleWrap.append(createGearIcon(), settingsTitleText);
+    const settingsCloseBtn = document.createElement('button');
+    settingsCloseBtn.id = 'fpv-settings-close';
+    settingsCloseBtn.className = 'fpv-settings-close';
+    settingsCloseBtn.type = 'button';
+    settingsCloseBtn.textContent = '✕';
+    settingsCloseBtn.title = t('settings.closeTitle');
+    settingsHdr.append(settingsTitleWrap, settingsCloseBtn);
+
+    const settingsBody = document.createElement('div');
+    settingsBody.className = 'fpv-settings-body';
+
+    // Section 1: General (Language)
+    const secGeneral = document.createElement('section');
+    secGeneral.className = 'fpv-settings-sec';
+    const secGeneralHdr = document.createElement('div');
+    secGeneralHdr.className = 'fpv-settings-sec-hdr';
+    const secGeneralTitle = document.createElement('span');
+    secGeneralTitle.textContent = t('settings.secGeneral');
+    secGeneralHdr.append(secGeneralTitle);
+
+    const langLabel = document.createElement('div');
+    langLabel.className = 'fpv-settings-label';
+    langLabel.textContent = t('settings.language');
+
+    const langSeg = document.createElement('div');
+    langSeg.className = 'fpv-settings-seg';
+    const langBtns = {};
+    for (const code of SUPPORTED_LOCALES) {
+        const btn = document.createElement('button');
+        btn.className = 'fpv-audio-seg-btn';
+        btn.type = 'button';
+        btn.dataset.locale = code;
+        btn.addEventListener('click', () => {
+            if (uiLocalePref === code) return;
+            uiLocalePref = code;
+            GM_setValue(LOCALE_KEY, code);
+            onLocaleOrTimersChanged({ localeChanged: true });
+        });
+        langSeg.append(btn);
+        langBtns[code] = btn;
+    }
+    secGeneral.append(secGeneralHdr, langLabel, langSeg);
+
+    // Section 2: Multi-View & Auto-Replace
+    const secAr = document.createElement('section');
+    secAr.className = 'fpv-settings-sec';
+    const secArHdr = document.createElement('div');
+    secArHdr.className = 'fpv-settings-sec-hdr';
+    const secArTitle = document.createElement('span');
+    secArTitle.textContent = t('settings.secAutoReplace');
+    const arResetBtn = document.createElement('button');
+    arResetBtn.id = 'fpv-settings-ar-reset';
+    arResetBtn.className = 'fpv-settings-link-btn';
+    arResetBtn.type = 'button';
+    arResetBtn.textContent = t('settings.arResetTimers');
+    arResetBtn.addEventListener('click', () => {
+        arOfflineSec = DEFAULT_AR_OFFLINE_SEC;
+        arPrivateSec = DEFAULT_AR_PRIVATE_SEC;
+        GM_setValue(MV_AR_OFFLINE_SEC_KEY, arOfflineSec);
+        GM_setValue(MV_AR_PRIVATE_SEC_KEY, arPrivateSec);
+        onLocaleOrTimersChanged({ timersChanged: true });
+    });
+    secArHdr.append(secArTitle, arResetBtn);
+
+    const makeTimerRow = (id, labelKey, hintKey, min, max, onCommit) => {
+        const row = document.createElement('div');
+        row.className = 'fpv-settings-row';
+        const lWrap = document.createElement('div');
+        lWrap.className = 'fpv-settings-label-wrap';
+        const lbl = document.createElement('label');
+        lbl.className = 'fpv-settings-label';
+        lbl.htmlFor = id;
+        lbl.textContent = t(labelKey);
+        const hint = document.createElement('span');
+        hint.className = 'fpv-settings-hint';
+        hint.textContent = t(hintKey);
+        lWrap.append(lbl, hint);
+
+        const nWrap = document.createElement('div');
+        nWrap.className = 'fpv-settings-num-wrap';
+        const input = document.createElement('input');
+        input.id = id;
+        input.className = 'fpv-settings-num';
+        input.type = 'number';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = '5';
+        const unit = document.createElement('span');
+        unit.className = 'fpv-settings-unit';
+        unit.textContent = t('settings.unitSec');
+        input.addEventListener('change', () => onCommit(input.value));
+        nWrap.append(input, unit);
+        row.append(lWrap, nWrap);
+        return { row, lbl, hint, input, unit };
+    };
+
+    const arOfflineRow = makeTimerRow(
+        'fpv-settings-ar-offline',
+        'settings.arOfflineLabel',
+        'settings.arOfflineHint',
+        MIN_AR_OFFLINE_SEC,
+        MAX_AR_OFFLINE_SEC,
+        (rawVal) => {
+            arOfflineSec = clampArOfflineSec(rawVal);
+            GM_setValue(MV_AR_OFFLINE_SEC_KEY, arOfflineSec);
+            onLocaleOrTimersChanged({ timersChanged: true });
+        }
+    );
+    const arPrivateRow = makeTimerRow(
+        'fpv-settings-ar-private',
+        'settings.arPrivateLabel',
+        'settings.arPrivateHint',
+        MIN_AR_PRIVATE_SEC,
+        MAX_AR_PRIVATE_SEC,
+        (rawVal) => {
+            arPrivateSec = clampArPrivateSec(rawVal);
+            GM_setValue(MV_AR_PRIVATE_SEC_KEY, arPrivateSec);
+            onLocaleOrTimersChanged({ timersChanged: true });
+        }
+    );
+
+    const arExclHdr = document.createElement('div');
+    arExclHdr.className = 'fpv-settings-row';
+    const arExclLabel = document.createElement('span');
+    arExclLabel.className = 'fpv-settings-label';
+    const arClearExclBtn = document.createElement('button');
+    arClearExclBtn.id = 'fpv-settings-clear-excl';
+    arClearExclBtn.className = 'fpv-settings-link-btn';
+    arClearExclBtn.type = 'button';
+    arClearExclBtn.textContent = t('settings.arClearExcluded');
+    arClearExclBtn.addEventListener('click', () => {
+        if (!mvState.autoReplaceExcluded.size) return;
+        mvState.autoReplaceExcluded = new Set();
+        GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, []);
+        syncDrawerControlStates();
+        if (mvState.open && mvState.drawerOpen) renderMvDrawerList();
+        syncSettingsUi();
+        showToast(t('toast.arExcludedCleared'));
+    });
+    arExclHdr.append(arExclLabel, arClearExclBtn);
+
+    const arExclChips = document.createElement('div');
+    arExclChips.className = 'fpv-settings-chips';
+
+    secAr.append(secArHdr, arOfflineRow.row, arPrivateRow.row, arExclHdr, arExclChips);
+
+    // Section 3: Data & Backup
+    const secBackup = document.createElement('section');
+    secBackup.className = 'fpv-settings-sec';
+    const secBackupHdr = document.createElement('div');
+    secBackupHdr.className = 'fpv-settings-sec-hdr';
+    const secBackupTitle = document.createElement('span');
+    secBackupTitle.textContent = t('settings.secBackup');
+    secBackupHdr.append(secBackupTitle);
+
     const backupMetaEl = document.createElement('span');
     backupMetaEl.id = 'fpv-backup-meta';
+    backupMetaEl.className = 'fpv-settings-hint';
+
     const backupBtns = document.createElement('div');
-    backupBtns.className = 'fpv-filter-footer-btns';
+    backupBtns.className = 'fpv-settings-backup-btns';
 
     const exportBtn = document.createElement('button');
     exportBtn.id = 'fpv-backup-export';
@@ -2466,8 +3286,103 @@
     importFileInput.hidden = true;
 
     backupBtns.append(exportBtn, importBtn);
-    filterFooter.append(backupMetaEl, backupBtns, importFileInput);
-    filterPanel.append(filterFooter);
+    secBackup.append(secBackupHdr, backupMetaEl, backupBtns, importFileInput);
+
+    settingsBody.append(secGeneral, secAr, secBackup);
+    settingsModal.append(settingsHdr, settingsBody);
+    settingsBackdrop.append(settingsModal);
+
+    function syncSettingsUi() {
+        const detected = detectBrowserLocale().toUpperCase();
+        settingsTitleText.textContent = t('settings.title');
+        settingsCloseBtn.title = t('settings.closeTitle');
+        secGeneralTitle.textContent = t('settings.secGeneral');
+        langLabel.textContent = t('settings.language');
+        langBtns.auto.textContent = t('settings.langAuto', { lang: detected });
+        langBtns.en.textContent = t('settings.langEn');
+        langBtns.de.textContent = t('settings.langDe');
+        for (const code of SUPPORTED_LOCALES) {
+            langBtns[code].toggleAttribute('data-active', uiLocalePref === code);
+        }
+
+        secArTitle.textContent = t('settings.secAutoReplace');
+        arResetBtn.textContent = t('settings.arResetTimers');
+        arResetBtn.hidden = arOfflineSec === DEFAULT_AR_OFFLINE_SEC && arPrivateSec === DEFAULT_AR_PRIVATE_SEC;
+        arOfflineRow.lbl.textContent = t('settings.arOfflineLabel');
+        arOfflineRow.hint.textContent = t('settings.arOfflineHint');
+        arOfflineRow.input.value = String(arOfflineSec);
+        arOfflineRow.unit.textContent = t('settings.unitSec');
+        arPrivateRow.lbl.textContent = t('settings.arPrivateLabel');
+        arPrivateRow.hint.textContent = t('settings.arPrivateHint');
+        arPrivateRow.input.value = String(arPrivateSec);
+        arPrivateRow.unit.textContent = t('settings.unitSec');
+
+        const excluded = [...mvState.autoReplaceExcluded].sort();
+        arExclLabel.textContent = t('settings.arExcludedLabel', { count: excluded.length });
+        arClearExclBtn.textContent = t('settings.arClearExcluded');
+        arClearExclBtn.hidden = excluded.length === 0;
+        arExclChips.textContent = '';
+        if (excluded.length === 0) {
+            const empty = document.createElement('span');
+            empty.className = 'fpv-settings-hint';
+            empty.textContent = t('settings.arExcludedEmpty');
+            arExclChips.append(empty);
+        } else {
+            for (const slug of excluded) {
+                const chip = document.createElement('button');
+                chip.className = 'fpv-settings-chip';
+                chip.type = 'button';
+                chip.textContent = `${slug} ✕`;
+                chip.title = t('settings.arRemoveChipTitle', { slug });
+                chip.addEventListener('click', () => {
+                    toggleAutoReplaceExcluded(slug, slug);
+                    syncSettingsUi();
+                });
+                arExclChips.append(chip);
+            }
+        }
+
+        secBackupTitle.textContent = t('settings.secBackup');
+        exportBtn.textContent = t('backup.export');
+        exportBtn.title = t('backup.exportTitle');
+        importBtn.textContent = t('backup.import');
+        importBtn.title = t('backup.importTitle');
+        const presetCount = Object.keys(roomFiltersCache).length;
+        const uidCount = Object.keys(roomUidMapCache).length;
+        backupMetaEl.textContent = t('settings.backupSummary', { filters: presetCount, uids: uidCount });
+    }
+
+    function openSettingsModal() {
+        if (!document.body) return;
+        if (!style?.isConnected) style = GM_addStyle(CSS);
+        if (!settingsBackdrop.isConnected) document.body.append(settingsBackdrop);
+        filterPanel.hidden = true;
+        settingsBackdrop.hidden = false;
+        syncSettingsUi();
+        syncFilterUi();
+    }
+
+    function closeSettingsModal() {
+        if (settingsBackdrop.hidden) return;
+        settingsBackdrop.hidden = true;
+        syncFilterUi();
+    }
+
+    settingsBtn.addEventListener('click', () => {
+        if (settingsBackdrop.hidden) openSettingsModal();
+        else closeSettingsModal();
+    });
+    listSettingsBtn.addEventListener('click', () => openSettingsModal());
+    settingsCloseBtn.addEventListener('click', () => closeSettingsModal());
+    settingsBackdrop.addEventListener('click', (event) => {
+        if (event.target === settingsBackdrop) closeSettingsModal();
+    });
+
+    if (typeof GM_registerMenuCommand === 'function') {
+        try {
+            GM_registerMenuCommand(t('menu.settings'), () => openSettingsModal());
+        } catch {}
+    }
 
     function parseAutoReplaceExcluded(raw) {
         const set = new Set();
@@ -2485,10 +3400,13 @@
             app: 'ChaturGrid',
             schemaVersion: 1,
             exportedAt: new Date().toISOString(),
+            uiLocale: uiLocalePref,
             cardWidth,
             mvVolume: mvState.volume,
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
+            mvAutoReplaceOfflineSec: arOfflineSec,
+            mvAutoReplacePrivateSec: arPrivateSec,
             mvAutoReplaceExcluded: [...mvState.autoReplaceExcluded].sort(),
             roomVideoFilters: toPlainObject(roomFiltersCache),
             roomUidBySlug: toPlainObject(roomUidMapCache),
@@ -2558,6 +3476,10 @@
             GM_setValue(VIDEO_FILTERS_KEY, toPlainObject(roomFiltersCache));
         }
 
+        if (typeof parsed.uiLocale === 'string') {
+            uiLocalePref = normalizeLocalePref(parsed.uiLocale);
+            GM_setValue(LOCALE_KEY, uiLocalePref);
+        }
         if (typeof parsed.cardWidth === 'number' && Number.isFinite(parsed.cardWidth)) {
             applyCardWidth(parsed.cardWidth, true);
         }
@@ -2574,12 +3496,20 @@
             mvState.autoReplace = parsed.mvAutoReplace;
             GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
         }
+        if (typeof parsed.mvAutoReplaceOfflineSec === 'number' && Number.isFinite(parsed.mvAutoReplaceOfflineSec)) {
+            arOfflineSec = clampArOfflineSec(parsed.mvAutoReplaceOfflineSec);
+            GM_setValue(MV_AR_OFFLINE_SEC_KEY, arOfflineSec);
+        }
+        if (typeof parsed.mvAutoReplacePrivateSec === 'number' && Number.isFinite(parsed.mvAutoReplacePrivateSec)) {
+            arPrivateSec = clampArPrivateSec(parsed.mvAutoReplacePrivateSec);
+            GM_setValue(MV_AR_PRIVATE_SEC_KEY, arPrivateSec);
+        }
         if (Array.isArray(parsed.mvAutoReplaceExcluded)) {
             mvState.autoReplaceExcluded = parseAutoReplaceExcluded(parsed.mvAutoReplaceExcluded.slice(0, MAX_BACKUP_ENTRIES));
             GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...mvState.autoReplaceExcluded].sort());
         }
 
-        syncDrawerControlStates();
+        onLocaleOrTimersChanged({ localeChanged: true, timersChanged: true });
         refreshAllVideoFilters();
         if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
         return { ok: true, importedFilters, importedUids };
@@ -2760,26 +3690,46 @@
             filterTitle.title = uid
                 ? t('filter.uidResolved', { uid })
                 : t('filter.uidPending');
-            for (const key of ['b', 'c', 's']) {
-                filterControlsMap[key].input.value = String(current[key]);
-                filterControlsMap[key].val.textContent = `${current[key]}%`;
+            filterReset.textContent = t('filter.reset');
+            for (const key of ['b', 'c', 's', 'z']) {
+                const ctrl = filterControlsMap[key];
+                ctrl.lbl.textContent = t(ctrl.labelKey);
+                ctrl.lbl.title = t('filter.dblClickReset');
+                ctrl.val.title = t('filter.dblClickReset');
+                ctrl.input.value = String(current[key]);
+                ctrl.val.textContent = `${current[key]}%`;
             }
+            fillBtn.textContent = t('filter.transform.fill');
+            fillBtn.title = t('filter.transform.fillTitle');
+            fillBtn.toggleAttribute('data-active', current.fit === 'cover');
+            flipBtn.textContent = t('filter.transform.flip');
+            flipBtn.title = t('filter.transform.flipTitle');
+            flipBtn.toggleAttribute('data-active', current.flip);
+            rotateBtn.textContent = current.rot
+                ? t('filter.transform.rotateDeg', { deg: current.rot })
+                : t('filter.transform.rotate');
+            rotateBtn.title = t('filter.transform.rotateTitle');
+            rotateBtn.toggleAttribute('data-active', current.rot !== 0);
             for (const modeKey of AUDIO_MODES) {
+                audioModeBtns[modeKey].textContent = t(`filter.audio.${modeKey}`);
+                audioModeBtns[modeKey].title = t(`filter.audio.${modeKey}Title`);
                 audioModeBtns[modeKey].toggleAttribute('data-active', current.am === modeKey);
             }
+            audioCompLabel.textContent = t('filter.audio.compLabel');
+            audioCompBtn.title = t('filter.audio.compTitle');
             audioCompBtn.toggleAttribute('data-on', current.comp);
             audioCompStateEl.textContent = current.comp ? t('filter.audio.on') : t('filter.audio.off');
         }
-        const presetCount = Object.keys(roomFiltersCache).length;
-        backupMetaEl.textContent = presetCount === 1
-            ? t('filter.presetSingle')
-            : t('filter.presetPlural', { count: presetCount });
-        hud.toggleAttribute('data-open', !filterPanel.hidden);
+        if (!settingsBackdrop.hidden) syncSettingsUi();
+        hud.toggleAttribute('data-open', !filterPanel.hidden || !settingsBackdrop.hidden);
     }
 
     function refreshAllVideoFilters(opts = {}) {
-        const singleVideo = shown?.video || live?.video;
-        if (singleVideo && room) applyVideoFilter(singleVideo, room, opts);
+        if (shown && room) {
+            enforceLayout(opts);
+        } else if (live?.video && room) {
+            applyVideoFilter(live.video, room, opts);
+        }
         applyMultiViewFilters(opts);
         syncFilterUi();
     }
@@ -2894,7 +3844,7 @@
         update();
     });
 
-    hud.append(sendMvBtn, openMvBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, mvCloseBtn, toggle);
+    hud.append(sendMvBtn, openMvBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
 
     // =========================================================================
     // Multi-View (up to 3x3 / 1+8 / Solo) & Cross-Tab Room Sending
@@ -2985,6 +3935,7 @@
             url.searchParams.delete('mvf');
             url.searchParams.delete('mvl');
             url.searchParams.delete('mvd');
+            url.searchParams.delete('mvp');
             return url.pathname + url.search + url.hash;
         } catch {
             return '/followed-cams/';
@@ -2997,6 +3948,7 @@
         let rawFocus = params.get('mvf') || '';
         let rawLayout = params.get('mvl') || '';
         let rawDrawer = params.has('mvd') ? params.get('mvd') : null;
+        let rawPinned = params.get('mvp') || '';
 
         if (rawMv === null && location.hash.length > 1) {
             const hashParams = new URLSearchParams(location.hash.slice(1));
@@ -3005,6 +3957,7 @@
                 rawFocus = hashParams.get('mvf') || rawFocus;
                 rawLayout = hashParams.get('mvl') || rawLayout;
                 if (rawDrawer === null && hashParams.has('mvd')) rawDrawer = hashParams.get('mvd');
+                rawPinned = hashParams.get('mvp') || rawPinned;
             }
         }
         if (rawMv === null) return null;
@@ -3021,6 +3974,13 @@
                 }
             }
         }
+        const pinnedSlugs = new Set();
+        if (rawPinned.trim()) {
+            for (const token of rawPinned.split(/[,;|+\s]+/)) {
+                const parsed = parseRoomInput(token);
+                if (parsed && seen.has(parsed.slug)) pinnedSlugs.add(parsed.slug);
+            }
+        }
         const focusParsed = parseRoomInput(rawFocus);
         const focusedSlug = focusParsed && seen.has(focusParsed.slug) ? focusParsed.slug : null;
         const rawLayoutLower = rawLayout.trim().toLowerCase();
@@ -3034,7 +3994,7 @@
             const d = rawDrawer.trim().toLowerCase();
             drawerOpen = d === '1' || d === 'true' || d === 'open';
         }
-        return { rooms, layout, focusedSlug, drawerOpen };
+        return { rooms, layout, focusedSlug, drawerOpen, pinnedSlugs: [...pinnedSlugs] };
     }
 
     function buildMultiViewUrl() {
@@ -3047,6 +4007,8 @@
                 : null;
             if (focusTile) params.set('mvf', focusTile.slug);
             if (mvState.layout === 'solo' && mvState.tiles.length >= 2) params.set('mvl', 'solo');
+            const pinnedSlugs = mvState.tiles.filter((t) => t.pinned && isValidRoomSlug(t.slug)).map((t) => t.slug);
+            if (pinnedSlugs.length) params.set('mvp', pinnedSlugs.join(','));
         } else {
             params.set('mv', '');
         }
@@ -3088,6 +4050,7 @@
             layout: spec.layout,
             focusedSlug: spec.focusedSlug,
             drawerOpen: spec.drawerOpen,
+            pinnedSlugs: spec.pinnedSlugs,
             returnUrl: typeof history.state?.returnUrl === 'string' ? history.state.returnUrl : null,
             originRoom: typeof history.state?.originRoom === 'string' ? history.state.originRoom : null,
         });
@@ -3212,11 +4175,15 @@
         const focusedSlug = typeof raw.focusedSlug === 'string' && seen.has(raw.focusedSlug.toLowerCase())
             ? raw.focusedSlug.toLowerCase()
             : null;
+        const pinnedSlugs = Array.isArray(raw.pinnedSlugs)
+            ? raw.pinnedSlugs.map((s) => String(s || '').toLowerCase()).filter((s) => seen.has(s))
+            : [];
         return {
             rooms,
             layout: rooms.length >= 2 ? layout : 'grid',
             focusedSlug,
             drawerOpen: typeof raw.drawerOpen === 'boolean' ? raw.drawerOpen : null,
+            pinnedSlugs,
         };
     }
 
@@ -3227,6 +4194,7 @@
             layout: mvState.layout,
             focusedSlug: mvState.focusedSlug,
             drawerOpen: mvState.drawerOpen,
+            pinnedSlugs: mvState.tiles.filter((t) => t.pinned).map((t) => t.slug),
             savedAt: Date.now(),
         });
     }
@@ -3337,7 +4305,23 @@
             if (!remote) return;
             mvState.autoReplaceExcluded = parseAutoReplaceExcluded(newVal);
             syncDrawerControlStates();
+            if (!settingsBackdrop.hidden) syncSettingsUi();
             if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+        });
+        GM_addValueChangeListener(LOCALE_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            uiLocalePref = normalizeLocalePref(newVal);
+            onLocaleOrTimersChanged({ localeChanged: true });
+        });
+        GM_addValueChangeListener(MV_AR_OFFLINE_SEC_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            arOfflineSec = clampArOfflineSec(newVal);
+            onLocaleOrTimersChanged({ timersChanged: true });
+        });
+        GM_addValueChangeListener(MV_AR_PRIVATE_SEC_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            arPrivateSec = clampArPrivateSec(newVal);
+            onLocaleOrTimersChanged({ timersChanged: true });
         });
     }
 
@@ -3649,17 +4633,22 @@
             for (const tile of mvState.tiles) abortTileAutoReplace(tile);
         }
         for (const tile of mvState.tiles) refreshTileStatusDisplay(tile);
-        showToast(mvState.autoReplace ? t('toast.arEnabled') : t('toast.arDisabled'));
+        showToast(mvState.autoReplace
+            ? t('toast.arEnabled', { off: arOfflineSec, priv: arPrivateSec })
+            : t('toast.arDisabled'));
     });
     mvToggleRow.append(mvOnlyPublicBtn, mvAutoReplaceBtn);
 
     function syncDrawerControlStates() {
+        mvOnlyPublicBtn.textContent = t('drawer.onlyPublic');
+        mvOnlyPublicBtn.title = t('drawer.onlyPublicTitle');
         mvOnlyPublicBtn.toggleAttribute('data-on', mvState.onlyPublic);
+        mvAutoReplaceBtn.textContent = t('drawer.autoReplace');
         mvAutoReplaceBtn.toggleAttribute('data-on', mvState.autoReplace);
         const exclCount = mvState.autoReplaceExcluded.size;
         mvAutoReplaceBtn.title = exclCount > 0
-            ? t('drawer.autoReplaceTitleExcluded', { count: exclCount })
-            : t('drawer.autoReplaceTitle');
+            ? t('drawer.autoReplaceTitleExcluded', { count: exclCount, off: arOfflineSec, priv: arPrivateSec })
+            : t('drawer.autoReplaceTitle', { off: arOfflineSec, priv: arPrivateSec });
     }
     syncDrawerControlStates();
 
@@ -3833,13 +4822,19 @@
         mainLine.textContent = tile.baseStatusMessage || '';
         tile.statusEl.append(mainLine);
         if (mvState.autoReplace && tile.unavailableSince !== null) {
-            const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
-            const remSec = Math.max(0, Math.ceil((limitMs - (now - tile.unavailableSince)) / 1000));
             const subLine = document.createElement('div');
             subLine.className = 'fpv-mv-status-sub';
-            subLine.textContent = tile.autoReplacing
-                ? t('tile.arSearching')
-                : t('tile.arCountdown', { sec: remSec });
+            if (tile.pinned) {
+                subLine.textContent = t('tile.arPinned');
+            } else {
+                const limitMs = tile.unavailableReason === 'offline'
+                    ? getAutoReplaceOfflineMs()
+                    : getAutoReplacePrivateMs();
+                const remSec = Math.max(0, Math.ceil((limitMs - (now - tile.unavailableSince)) / 1000));
+                subLine.textContent = tile.autoReplacing
+                    ? t('tile.arSearching')
+                    : t('tile.arCountdown', { sec: remSec });
+            }
             tile.statusEl.append(subLine);
         }
     }
@@ -4265,6 +5260,12 @@
         muteBtn.type = 'button';
         muteBtn.title = t('tile.muteTitle');
 
+        const pinBtn = document.createElement('button');
+        pinBtn.className = 'fpv-mv-tbtn';
+        pinBtn.type = 'button';
+        pinBtn.textContent = '📌';
+        pinBtn.title = t('tile.pinTitle');
+
         const focusBtn = document.createElement('button');
         focusBtn.className = 'fpv-mv-tbtn';
         focusBtn.type = 'button';
@@ -4289,7 +5290,7 @@
         closeBtn.textContent = '✕';
         closeBtn.title = t('tile.closeTitle');
 
-        actions.append(muteBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
+        actions.append(muteBtn, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
         el.append(video, statusEl, bar);
 
@@ -4300,12 +5301,18 @@
             bar,
             video,
             statusEl,
+            gripEl,
             linkEl,
+            prevBtn,
+            nextBtn,
             soloNav,
             soloPosEl,
             muteBtn,
+            pinBtn,
             focusBtn,
             soloBtn,
+            reloadBtn,
+            closeBtn,
             statsPill,
             statsLabel,
             statsTip,
@@ -4314,6 +5321,7 @@
             hls: null,
             controller: null,
             autoReplaceController: null,
+            pinned: false,
             state: 'connecting',
             baseStatusMessage: '',
             unavailableSince: null,
@@ -4358,6 +5366,21 @@
             mvState.activeSlug = tile.slug;
             setMultiViewAudio(tile.slug, true);
             syncFilterUi();
+        });
+        pinBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            tile.pinned = !tile.pinned;
+            if (tile.pinned) {
+                abortTileAutoReplace(tile);
+            } else if (tile.unavailableSince !== null) {
+                tile.unavailableSince = performance.now();
+            }
+            syncMultiViewTilesUi();
+            refreshTileStatusDisplay(tile);
+            syncMultiViewUrl();
+            showToast(tile.pinned
+                ? t('toast.pinned', { label: tile.label })
+                : t('toast.unpinned', { label: tile.label }));
         });
         focusBtn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -4441,16 +5464,27 @@
             tile.el.toggleAttribute('data-active', isActive);
             tile.el.toggleAttribute('data-focused', isFocused);
             tile.el.toggleAttribute('data-solo', isSolo);
+            tile.el.toggleAttribute('data-pinned', tile.pinned);
             tile.el.toggleAttribute('data-mv-center-row', isCenterRow);
+            tile.gripEl.title = t('tile.gripTitle');
+            tile.linkEl.title = t('tile.openRoomTitle');
+            tile.prevBtn.title = t('tile.prevTitle');
+            tile.nextBtn.title = t('tile.nextTitle');
             tile.muteBtn.textContent = isAudio ? '🔊' : '🔇';
+            tile.muteBtn.title = t('tile.muteTitle');
             tile.muteBtn.toggleAttribute('data-on', isAudio);
+            tile.pinBtn.toggleAttribute('data-pinned', tile.pinned);
+            tile.pinBtn.title = tile.pinned ? t('tile.unpinTitle') : t('tile.pinTitle');
             tile.focusBtn.toggleAttribute('data-on', isFocused);
+            tile.focusBtn.title = t('tile.focusTitle');
             tile.focusBtn.hidden = count < 2;
             tile.soloBtn.toggleAttribute('data-on', isSolo);
             tile.soloBtn.title = isSolo
                 ? t('tile.soloExitTitle')
                 : t('tile.soloEnterTitle');
             tile.soloBtn.hidden = count < 2;
+            tile.reloadBtn.title = t('tile.reloadTitle');
+            tile.closeBtn.title = t('tile.closeTitle');
             tile.soloNav.hidden = !isSolo;
             if (isSolo) tile.soloPosEl.textContent = `${i + 1}/${count}`;
         }
@@ -4494,6 +5528,11 @@
                 actionsWrap.className = 'fpv-mv-empty-actions';
                 emptyEl.append(h3, p, actionsWrap);
                 mvStage.append(emptyEl);
+            } else {
+                const h3 = emptyEl.querySelector('h3');
+                const p = emptyEl.querySelector('p');
+                if (h3) h3.textContent = t('stage.emptyTitle', { max: MAX_MV_TILES });
+                if (p) p.textContent = t('stage.emptyBody');
             }
             const actionsWrap = emptyEl.querySelector('.fpv-mv-empty-actions');
             if (actionsWrap) {
@@ -4511,6 +5550,7 @@
                             layout: lastSession.layout,
                             focusedSlug: lastSession.focusedSlug,
                             drawerOpen: lastSession.drawerOpen,
+                            pinnedSlugs: lastSession.pinnedSlugs,
                         });
                     });
                     actionsWrap.append(restoreBtn);
@@ -4761,7 +5801,7 @@
     }
 
     async function autoReplaceTileWithFollowed(tile) {
-        if (!mvState.open || !mvState.autoReplace || tile.autoReplacing) return;
+        if (!mvState.open || !mvState.autoReplace || tile.autoReplacing || tile.pinned) return;
         if (tile.state === 'live' || tile.state === 'connecting' || tile.streamPrepared) return;
 
         const arController = new AbortController();
@@ -4773,6 +5813,7 @@
         const isStillEligible = () => !arSignal.aborted
             && mvState.open
             && mvState.autoReplace
+            && !tile.pinned
             && mvState.tiles.includes(tile)
             && tile.state !== 'live'
             && tile.state !== 'connecting'
@@ -4836,7 +5877,9 @@
 
             // No free public followed cam right now: wait 20s before retrying
             if (isStillEligible()) {
-                const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
+                const limitMs = tile.unavailableReason === 'offline'
+                    ? getAutoReplaceOfflineMs()
+                    : getAutoReplacePrivateMs();
                 tile.unavailableSince = performance.now() - limitMs + 20000;
             }
         } catch {} finally {
@@ -5215,6 +6258,7 @@
             layout = null,
             focusedSlug = null,
             drawerOpen = null,
+            pinnedSlugs = null,
             returnUrl = null,
             originRoom = null,
         } = options;
@@ -5254,9 +6298,15 @@
 
         suppressMvUrlSync = true;
         try {
+            const pinnedSet = new Set(Array.isArray(pinnedSlugs) ? pinnedSlugs.map((s) => String(s || '').toLowerCase()) : []);
             for (const item of seeds) {
                 if (mvState.tiles.length >= MAX_MV_TILES) break;
                 addMultiViewTile(item.slug, item.label);
+            }
+            if (pinnedSet.size > 0) {
+                for (const tile of mvState.tiles) {
+                    if (pinnedSet.has(tile.slug)) tile.pinned = true;
+                }
             }
         } finally {
             suppressMvUrlSync = false;
@@ -5409,6 +6459,10 @@
         mvDrawerBtn.toggleAttribute('data-active', mvState.drawerOpen);
 
         mvCloseBtn.hidden = !mvOpen;
+        mvCloseBtn.textContent = t('hud.closeMv');
+        mvCloseBtn.title = t('hud.closeMvTitle');
+        filterBtn.title = t('filter.btnTitle');
+        settingsBtn.title = t('hud.settingsTitle');
         toggle.hidden = !live || mvOpen;
         const isFullPageActive = Boolean(live && enabled && !mvOpen);
         toggleExpandIcon.style.display = isFullPageActive ? 'none' : '';
@@ -5501,15 +6555,51 @@
                 && tile.state !== 'live'
                 && tile.state !== 'connecting'
                 && !tile.streamPrepared) {
-                const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
-                if (now - tile.unavailableSince >= limitMs) {
-                    autoReplaceTileWithFollowed(tile);
-                } else {
+                if (tile.pinned) {
                     refreshTileStatusDisplay(tile, now);
+                } else {
+                    const limitMs = tile.unavailableReason === 'offline'
+                        ? getAutoReplaceOfflineMs()
+                        : getAutoReplacePrivateMs();
+                    if (now - tile.unavailableSince >= limitMs) {
+                        autoReplaceTileWithFollowed(tile);
+                    } else {
+                        refreshTileStatusDisplay(tile, now);
+                    }
                 }
             }
         }
     }
+
+    onLocaleOrTimersChanged = ({ localeChanged = false, timersChanged = false } = {}) => {
+        if (localeChanged) {
+            sizeControl.title = t('list.cardWidthTitle');
+            sizeSlider.setAttribute('aria-label', t('list.cardWidthAria'));
+            listMvBtn.title = t('list.openMvTitle');
+            listSettingsBtn.title = t('list.settingsTitle');
+            queueOpenBtn.textContent = t('queue.openHere');
+            queueClearBtn.title = t('queue.clearTitle');
+            mvDrawerRefreshBtn.title = t('drawer.refreshTitle');
+            mvAddInput.placeholder = t('drawer.addPlaceholder');
+            mvSearchInput.placeholder = t('drawer.filterPlaceholder');
+            mvSearchClearBtn.title = t('drawer.clearSearchTitle');
+            if (mvState.open) {
+                syncMultiViewStage();
+            } else {
+                syncHudButtons();
+            }
+            syncCardBadgesAndBars();
+            updateTitle();
+            updateSingleRoomStatsOsd();
+        }
+        if (localeChanged || timersChanged) {
+            syncDrawerControlStates();
+            for (const tile of mvState.tiles) refreshTileStatusDisplay(tile);
+            syncFilterUi();
+            if (!settingsBackdrop.hidden) syncSettingsUi();
+            if (mvState.open && mvState.drawerOpen) renderMvDrawerList();
+        }
+    };
 
     let lastMessage = '';
     function log(...parts) {
@@ -6062,23 +7152,68 @@
         }
     }
 
-    const VIDEO_SAVE_PROPS = { ...VIDEO_STYLE, filter: '' };
+    const VIDEO_SAVE_PROPS = { ...VIDEO_STYLE, top: '', left: '', right: '', bottom: '', filter: '' };
 
-    function enforceLayout() {
+    function enforceLayout(opts = {}) {
         if (!shown) return;
+        const filter = getRoomFilter(room);
         if (document.fullscreenElement === shown.video) {
-            applyVideoFilter(shown.video, room);
+            applyVideoFilter(shown.video, room, { ...opts, applyTransform: true, centerTranslate: false });
             return;
         }
         const hasDims = shown.video.videoWidth > 0 && shown.video.videoHeight > 0;
         const ar = hasDims ? shown.video.videoWidth / shown.video.videoHeight : 0;
+        const isRot90 = filter.rot === 90 || filter.rot === 270;
+        const isCover = filter.fit === 'cover';
         applyStyle(shown.container, CONTAINER_STYLE);
-        applyStyle(shown.video, hasDims ? {
-            ...VIDEO_STYLE,
-            width: `min(100vw, calc(100vh * ${ar}))`,
-            height: `min(100vh, calc(100vw / ${ar}))`,
-        } : VIDEO_STYLE);
-        applyVideoFilter(shown.video, room);
+
+        let layoutStyles;
+        if (isRot90 && hasDims) {
+            const fn = isCover ? 'max' : 'min';
+            layoutStyles = {
+                ...VIDEO_STYLE,
+                top: '50%',
+                left: '50%',
+                right: 'auto',
+                bottom: 'auto',
+                'margin-top': '0',
+                'margin-right': '0',
+                'margin-bottom': '0',
+                'margin-left': '0',
+                width: `${fn}(100vh, calc(100vw * ${ar}))`,
+                height: `${fn}(100vw, calc(100vh / ${ar}))`,
+                'object-fit': 'contain',
+                transform: formatTransformCss(filter, true),
+            };
+        } else if (isCover) {
+            layoutStyles = {
+                ...VIDEO_STYLE,
+                top: '0',
+                left: '0',
+                right: '0',
+                bottom: '0',
+                width: '100vw',
+                height: '100vh',
+                'object-fit': 'cover',
+                transform: formatTransformCss(filter, false),
+            };
+        } else {
+            layoutStyles = {
+                ...VIDEO_STYLE,
+                top: '0',
+                left: '0',
+                right: '0',
+                bottom: '0',
+                ...(hasDims ? {
+                    width: `min(100vw, calc(100vh * ${ar}))`,
+                    height: `min(100vh, calc(100vw / ${ar}))`,
+                } : {}),
+                'object-fit': 'contain',
+                transform: formatTransformCss(filter, false),
+            };
+        }
+        applyStyle(shown.video, layoutStyles);
+        applyVideoFilter(shown.video, room, { ...opts, applyTransform: false });
     }
 
     let observedContainer = null;
@@ -6270,6 +7405,10 @@
                 syncFilterUi();
             }
             if (type === 'keydown' && event.key === 'Escape') {
+                if (!settingsBackdrop.hidden) {
+                    closeSettingsModal();
+                    return;
+                }
                 if (!filterPanel.hidden) {
                     filterPanel.hidden = true;
                     syncFilterUi();
@@ -6306,7 +7445,8 @@
                 updateSingleRoomStatsOsd();
                 return;
             }
-            if (!live || isMultiViewOpen() || hud.contains(event.target) || filterPanel.contains(event.target)) return;
+            if (!live || isMultiViewOpen() || hud.contains(event.target) || filterPanel.contains(event.target)
+                || settingsBackdrop.contains(event.target)) return;
             if (type.startsWith('key')) {
                 if (event.target.isContentEditable || event.target.closest('input, textarea, select')) return;
                 if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
@@ -6407,13 +7547,17 @@
         if (mvState.open && spec) {
             const curKey = mvState.tiles.map((t) => t.slug).join(',');
             const nextKey = spec.rooms.map((r) => r.slug).join(',');
-            if (curKey !== nextKey || mvState.layout !== spec.layout || mvState.focusedSlug !== spec.focusedSlug) {
+            const curPins = mvState.tiles.filter((t) => t.pinned).map((t) => t.slug).join(',');
+            const nextPins = (spec.pinnedSlugs || []).join(',');
+            if (curKey !== nextKey || mvState.layout !== spec.layout || mvState.focusedSlug !== spec.focusedSlug
+                || curPins !== nextPins) {
                 closeMultiView({ fromPopState: true });
                 openMultiView(spec.rooms, {
                     fromUrl: true,
                     layout: spec.layout,
                     focusedSlug: spec.focusedSlug,
                     drawerOpen: spec.drawerOpen,
+                    pinnedSlugs: spec.pinnedSlugs,
                     returnUrl: stateReturnUrl,
                     originRoom: stateOriginRoom,
                 });
@@ -6426,6 +7570,7 @@
                 layout: spec.layout,
                 focusedSlug: spec.focusedSlug,
                 drawerOpen: spec.drawerOpen,
+                pinnedSlugs: spec.pinnedSlugs,
                 returnUrl: stateReturnUrl,
                 originRoom: stateOriginRoom,
             });
