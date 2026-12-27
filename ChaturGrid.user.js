@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.0.1
+// @version      1.1.0
 // @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, drag-to-swap/replace, quick-filter, auto-replace, live stream stats, account-ID video & audio filters, and private-show auto-reconnect.
 // @author       Pheromir
 // @license      MIT
@@ -186,6 +186,7 @@
             'tile.hidden': '🔒 {label} – Ticket / Hidden Show (reconnecting automatically…)',
             'tile.group': '🔒 {label} – Group Show (reconnecting automatically…)',
             'tile.offline': '🔴 {label} is offline',
+            'tile.away': '🟡 {label} is away',
             'tile.password': '🔒 {label} is password protected',
             'tile.waiting': '🟡 {label} – waiting for stream ({status})…',
             'tile.noSource': 'no source',
@@ -245,6 +246,13 @@
     const MAX_MV_TILES = 9;
     const MV_HOST_TTL_MS = 15000;
     const MV_STALL_MS = 6500;
+    const MV_CONNECT_TIMEOUT_MS = 15000;
+    const MV_UNAVAILABLE_POLL_MS = 20000;
+    const MV_RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
+    const MV_MAX_MEDIA_RECOVERIES = 2;
+    const FETCH_TIMEOUT_MS = 10000;
+    const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+    const MAX_BACKUP_ENTRIES = 2000;
     const MV_AUTOREPLACE_OFFLINE_MS = 10000;
     const MV_AUTOREPLACE_PRIVATE_MS = 60000;
     const ALL_THUMBNAILS = '.RoomCardGrid .RoomCardThumbnail[data-room]';
@@ -288,8 +296,58 @@
     // underscores, so list pages such as /followed-cams/ do not match.
     const ROOM_PATH = /^\/(\w+)\/?$/;
 
-    // Addresses that look like a room but may contain other videos.
+    // Addresses that look like a room but may contain other videos, plus JS Object prototype keys.
     const NOT_ROOMS = ['discover', 'fullvideo', 'messages', 'my_collection', 'photo_videos'];
+    const RESERVED_SLUGS = new Set([
+        ...NOT_ROOMS,
+        '__proto__', 'constructor', 'prototype',
+        'tostring', 'valueof', 'hasownproperty', 'isprototypeof', 'propertyisenumerable', 'tolocalestring',
+    ]);
+
+    function isValidRoomSlug(raw) {
+        if (typeof raw !== 'string') return false;
+        const slug = raw.trim().toLowerCase();
+        return /^\w+$/.test(slug) && !RESERVED_SLUGS.has(slug);
+    }
+
+    function createNullObj(raw) {
+        const out = Object.create(null);
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const key of Object.keys(raw)) {
+                if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+                out[key] = raw[key];
+            }
+        }
+        return out;
+    }
+
+    function toPlainObject(nullObj) {
+        const plain = {};
+        for (const key of Object.keys(nullObj)) {
+            plain[key] = nullObj[key];
+        }
+        return plain;
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+        const controller = new AbortController();
+        const outerSignal = options.signal;
+        const onOuterAbort = () => controller.abort();
+        if (outerSignal) {
+            if (outerSignal.aborted) {
+                controller.abort();
+            } else {
+                outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+            }
+        }
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(url, { ...options, signal: controller.signal });
+        } finally {
+            clearTimeout(timer);
+            outerSignal?.removeEventListener('abort', onOuterAbort);
+        }
+    }
 
     // Recorded clips (e.g. in a profile) are plain files, live streams are not.
     const CLIP_URL = /^https?:[^?#]+\.(?:mp4|m4v|mov|webm)(?:[?#]|$)/i;
@@ -1541,7 +1599,7 @@
     function startPreview(link) {
         const name = link.dataset.room;
         const original = link.querySelector('img.RoomCardThumbnail__image');
-        if (!original || !/^\w+$/.test(name)) return;
+        if (!original || !isValidRoomSlug(name)) return;
         const image = new Image();
         image.className = 'fpv-preview';
         image.alt = '';
@@ -1605,19 +1663,20 @@
         return document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
     }
 
-    async function fetchRoomStreamInfo(roomSlug, signal) {
+    async function fetchRoomStreamInfo(roomSlug, signal, timeoutMs = FETCH_TIMEOUT_MS) {
+        const cleanSlug = String(roomSlug || '').trim().toLowerCase();
+        if (!isValidRoomSlug(cleanSlug)) throw new Error('Invalid room slug');
         const headers = { 'X-Requested-With': 'XMLHttpRequest' };
         const csrf = getCsrfToken();
         if (csrf) headers['X-CSRFToken'] = csrf;
-        const response = await fetch('/get_edge_hls_url_ajax/', {
+        const response = await fetchWithTimeout('/get_edge_hls_url_ajax/', {
             method: 'POST',
             headers,
-            body: new URLSearchParams({ room_slug: roomSlug, bandwidth: 'high' }),
+            body: new URLSearchParams({ room_slug: cleanSlug, bandwidth: 'high' }),
             signal,
-        });
+        }, timeoutMs);
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const data = await response.json();
-        const cleanSlug = String(roomSlug || '').toLowerCase();
         const liveStatus = String(data?.room_status || '').toLowerCase();
         if (cleanSlug && liveStatus) {
             const prev = liveRoomStatuses.get(cleanSlug)?.status;
@@ -1805,6 +1864,9 @@
 
     function isListPage() {
         if (effectiveRoom()) return false;
+        if (document.querySelector('#chat-player') && !document.querySelector('#roomlist_root .RoomCardGrid')) {
+            return false;
+        }
         return LIST_PATH.test(location.pathname)
             || Boolean(document.querySelector('#roomlist_root .RoomCardGrid'));
     }
@@ -1862,8 +1924,8 @@
 
     function sanitizeFilterObj(raw) {
         const clamp = (val, min, max) => {
-            const num = Number(val);
-            return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.round(num))) : 100;
+            if (typeof val !== 'number' || !Number.isFinite(val)) return 100;
+            return Math.min(max, Math.max(min, Math.round(val)));
         };
         const rawAm = typeof raw?.am === 'string' ? raw.am.toLowerCase() : 'stereo';
         return {
@@ -1871,7 +1933,7 @@
             c: clamp(raw?.c, 50, 200),
             s: clamp(raw?.s, 0, 200),
             am: AUDIO_MODES.includes(rawAm) ? rawAm : 'stereo',
-            comp: Boolean(raw?.comp),
+            comp: raw?.comp === true,
         };
     }
 
@@ -1883,13 +1945,14 @@
     }
 
     function loadStoredObject(storageKey) {
-        const raw = GM_getValue(storageKey, {});
-        return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
+        return createNullObj(GM_getValue(storageKey, {}));
     }
 
     let roomFiltersCache = loadStoredObject(VIDEO_FILTERS_KEY);
     let roomUidMapCache = loadStoredObject(ROOM_UID_MAP_KEY);
     const pendingUidLookups = new Set();
+    const uidLookupBackoff = new Map(); // slug -> { tries, retryAfter }
+    let dossierScannedRoom = null;
 
     function isDefaultFilter(filter) {
         return filter.b === 100 && filter.c === 100 && filter.s === 100
@@ -1898,64 +1961,96 @@
 
     function getKnownRoomUid(roomName) {
         const slug = roomName?.toLowerCase();
-        return slug ? roomUidMapCache[slug] || null : null;
+        return slug && Object.hasOwn(roomUidMapCache, slug) ? roomUidMapCache[slug] : null;
     }
 
     function filterStorageKey(roomName) {
         const slug = roomName?.toLowerCase();
-        if (!slug) return null;
-        const uid = roomUidMapCache[slug];
+        if (!slug || !isValidRoomSlug(slug)) return null;
+        const uid = getKnownRoomUid(slug);
         return uid ? `uid:${uid}` : slug;
+    }
+
+    function trimUidMapPreserveFiltered(uidMap, filtersMap) {
+        const keys = Object.keys(uidMap);
+        let excess = keys.length - MAX_UID_CACHE_ENTRIES;
+        if (excess <= 0) return;
+        // Evict oldest mappings without an active filter first so saved presets stay linked.
+        for (const k of keys) {
+            if (excess <= 0) break;
+            const uid = uidMap[k];
+            if (!Object.hasOwn(filtersMap, `uid:${uid}`) && !Object.hasOwn(filtersMap, k)) {
+                delete uidMap[k];
+                excess -= 1;
+            }
+        }
+        if (excess > 0) {
+            for (const k of Object.keys(uidMap)) {
+                if (excess <= 0) break;
+                delete uidMap[k];
+                excess -= 1;
+            }
+        }
     }
 
     function registerRoomUid(roomName, rawUid) {
         const slug = roomName?.toLowerCase();
         const uid = typeof rawUid === 'string' ? rawUid.trim().toUpperCase() : '';
-        if (!slug || !/^[A-Z0-9_-]{3,32}$/.test(uid)) return;
+        if (!isValidRoomSlug(slug) || !/^[A-Z0-9_-]{3,32}$/.test(uid)) return false;
 
+        uidLookupBackoff.delete(slug);
+
+        // Fresh read-modify-write merge to prevent cross-tab lost updates.
+        const latestUidMap = loadStoredObject(ROOM_UID_MAP_KEY);
+        const latestFilters = loadStoredObject(VIDEO_FILTERS_KEY);
+        const uidKey = `uid:${uid}`;
         let mapChanged = false;
         let filtersChanged = false;
-        const uidKey = `uid:${uid}`;
 
-        // Clean up any previous username mapped to this immutable broadcaster_uid
-        // (e.g. after a broadcaster renamed their account) and migrate legacy slug filters.
-        for (const [existingSlug, existingUid] of Object.entries(roomUidMapCache)) {
-            if (existingUid === uid && existingSlug !== slug) {
-                if (roomFiltersCache[existingSlug]) {
-                    if (!roomFiltersCache[uidKey]) roomFiltersCache[uidKey] = roomFiltersCache[existingSlug];
-                    delete roomFiltersCache[existingSlug];
+        for (const existingSlug of Object.keys(latestUidMap)) {
+            if (latestUidMap[existingSlug] === uid && existingSlug !== slug) {
+                if (Object.hasOwn(latestFilters, existingSlug)) {
+                    if (!Object.hasOwn(latestFilters, uidKey)) {
+                        latestFilters[uidKey] = latestFilters[existingSlug];
+                    }
+                    delete latestFilters[existingSlug];
                     filtersChanged = true;
                 }
-                delete roomUidMapCache[existingSlug];
+                delete latestUidMap[existingSlug];
                 mapChanged = true;
             }
         }
 
-        if (roomFiltersCache[slug]) {
-            if (!roomFiltersCache[uidKey]) roomFiltersCache[uidKey] = roomFiltersCache[slug];
-            delete roomFiltersCache[slug];
+        // If a slug-keyed filter exists while resolving UID (e.g. edited before UID resolved
+        // or after cache eviction), prefer the newer slug-keyed entry over a stale uid entry.
+        const localSlugFilter = Object.hasOwn(roomFiltersCache, slug) ? roomFiltersCache[slug] : null;
+        const storedSlugFilter = Object.hasOwn(latestFilters, slug) ? latestFilters[slug] : null;
+        if (localSlugFilter || storedSlugFilter) {
+            latestFilters[uidKey] = localSlugFilter || storedSlugFilter;
+            delete latestFilters[slug];
             filtersChanged = true;
         }
 
-        if (roomUidMapCache[slug] !== uid) {
-            roomUidMapCache[slug] = uid;
-            const keys = Object.keys(roomUidMapCache);
-            if (keys.length > MAX_UID_CACHE_ENTRIES) {
-                for (let i = 0; i < keys.length - MAX_UID_CACHE_ENTRIES; i += 1) {
-                    delete roomUidMapCache[keys[i]];
-                }
-            }
+        if (latestUidMap[slug] !== uid) {
+            latestUidMap[slug] = uid;
+            trimUidMapPreserveFiltered(latestUidMap, latestFilters);
             mapChanged = true;
         }
 
-        if (mapChanged) GM_setValue(ROOM_UID_MAP_KEY, { ...roomUidMapCache });
-        if (filtersChanged) GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
+        roomUidMapCache = latestUidMap;
+        roomFiltersCache = latestFilters;
+
+        if (mapChanged) GM_setValue(ROOM_UID_MAP_KEY, toPlainObject(roomUidMapCache));
+        if (filtersChanged) GM_setValue(VIDEO_FILTERS_KEY, toPlainObject(roomFiltersCache));
         if (mapChanged || filtersChanged) refreshAllVideoFilters();
+        return Object.hasOwn(roomUidMapCache, slug);
     }
 
     function tryExtractUidFromDossier(targetSlug) {
         const slug = targetSlug?.toLowerCase();
-        if (!slug) return null;
+        if (!isValidRoomSlug(slug)) return null;
+        if (dossierScannedRoom === slug) return getKnownRoomUid(slug);
+        if (document.readyState !== 'loading') dossierScannedRoom = slug;
         for (const script of document.scripts) {
             const text = script.textContent;
             if (!text || !text.includes('initialRoomDossier')) continue;
@@ -1967,34 +2062,48 @@
                 const dUid = String(dossier?.broadcaster_uid || dossier?.room_uid || '').trim().toUpperCase();
                 if (dSlug && dUid) {
                     registerRoomUid(dSlug, dUid);
-                    if (dSlug === slug) return dUid;
+                    if (dSlug === slug) return getKnownRoomUid(slug);
                 }
             } catch {}
             break;
         }
-        return roomUidMapCache[slug] || null;
+        return getKnownRoomUid(slug);
     }
 
     function ensureRoomUid(roomName) {
         const slug = roomName?.toLowerCase();
-        if (!slug || !/^\w+$/.test(slug) || NOT_ROOMS.includes(slug)) return;
-        if (roomUidMapCache[slug]) return;
-        if (tryExtractUidFromDossier(slug)) return;
+        if (!isValidRoomSlug(slug)) return;
+        if (getKnownRoomUid(slug)) return;
+        if (pendingUidLookups.has(slug)) return;
+        const backoff = uidLookupBackoff.get(slug);
+        if (backoff && performance.now() < backoff.retryAfter) return;
+        if (slug === room && tryExtractUidFromDossier(slug)) return;
         if (slug === room && document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => ensureRoomUid(slug), { once: true });
+            pendingUidLookups.add(slug);
+            document.addEventListener('DOMContentLoaded', () => {
+                pendingUidLookups.delete(slug);
+                ensureRoomUid(slug);
+            }, { once: true });
             return;
         }
-        if (pendingUidLookups.has(slug)) return;
         pendingUidLookups.add(slug);
-        fetch(`/api/chatvideocontext/${slug}/`, {
+        fetchWithTimeout(`/api/chatvideocontext/${encodeURIComponent(slug)}/`, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        })
+        }, FETCH_TIMEOUT_MS)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 const uid = String(data?.broadcaster_uid || data?.room_uid || '').trim().toUpperCase();
-                if (uid) registerRoomUid(slug, uid);
+                if (!uid || !registerRoomUid(slug, uid)) {
+                    const prevTries = uidLookupBackoff.get(slug)?.tries || 0;
+                    const delay = [30000, 120000, 600000][Math.min(prevTries, 2)];
+                    uidLookupBackoff.set(slug, { tries: prevTries + 1, retryAfter: performance.now() + delay });
+                }
             })
-            .catch(() => {})
+            .catch(() => {
+                const prevTries = uidLookupBackoff.get(slug)?.tries || 0;
+                const delay = [30000, 120000, 600000][Math.min(prevTries, 2)];
+                uidLookupBackoff.set(slug, { tries: prevTries + 1, retryAfter: performance.now() + delay });
+            })
             .finally(() => {
                 pendingUidLookups.delete(slug);
             });
@@ -2002,9 +2111,11 @@
 
     function getRoomFilter(roomName) {
         const slug = roomName?.toLowerCase();
-        if (!slug) return { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
-        const uid = roomUidMapCache[slug];
-        const raw = (uid && roomFiltersCache[`uid:${uid}`]) || roomFiltersCache[slug];
+        if (!isValidRoomSlug(slug)) return { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
+        const uid = getKnownRoomUid(slug);
+        const uidKey = uid ? `uid:${uid}` : null;
+        const raw = (uidKey && Object.hasOwn(roomFiltersCache, uidKey) ? roomFiltersCache[uidKey] : null)
+            || (Object.hasOwn(roomFiltersCache, slug) ? roomFiltersCache[slug] : null);
         return raw ? sanitizeFilterObj(raw) : { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
     }
 
@@ -2016,8 +2127,22 @@
 
     // Web Audio API per-video audio filter graph (lazy-attached only when audio filter is active)
     let sharedAudioCtx = null;
-    const audioGraphByVideo = new WeakMap();
+    const audioGraphByVideo = new Map();
     const pendingAudioVideos = new Map(); // HTMLVideoElement -> roomName
+
+    function disposeAudioGraph(videoEl) {
+        if (!videoEl) return;
+        pendingAudioVideos.delete(videoEl);
+        const graph = audioGraphByVideo.get(videoEl);
+        if (!graph) return;
+        try { graph.source.disconnect(); } catch {}
+        try { graph.monoNode.disconnect(); } catch {}
+        try { graph.splitter.disconnect(); } catch {}
+        try { graph.merger.disconnect(); } catch {}
+        try { graph.compressor.disconnect(); } catch {}
+        try { graph.makeupGain.disconnect(); } catch {}
+        audioGraphByVideo.delete(videoEl);
+    }
 
     function flushPendingAudioVideos() {
         if (!sharedAudioCtx || sharedAudioCtx.state !== 'running' || pendingAudioVideos.size === 0) return;
@@ -2040,11 +2165,14 @@
         if (!sharedAudioCtx) {
             try {
                 sharedAudioCtx = new AudioCtx();
+                sharedAudioCtx.addEventListener?.('statechange', () => {
+                    if (sharedAudioCtx?.state === 'running') flushPendingAudioVideos();
+                });
             } catch {
                 return null;
             }
         }
-        if (sharedAudioCtx.state === 'suspended') {
+        if (sharedAudioCtx.state === 'suspended' || sharedAudioCtx.state === 'interrupted') {
             sharedAudioCtx.resume().then(() => flushPendingAudioVideos()).catch(() => {});
         }
         return sharedAudioCtx;
@@ -2114,7 +2242,9 @@
             }
             graph = createVideoAudioGraph(videoEl, ctx);
             if (!graph) return;
-        } else if (needsProcessing) {
+        } else {
+            // Once attached to Web Audio, always ensure the shared context is running
+            // even when resetting back to Stereo passthrough.
             ensureAudioContext();
         }
 
@@ -2344,7 +2474,7 @@
         if (Array.isArray(raw)) {
             for (const item of raw) {
                 const slug = String(item || '').trim().toLowerCase();
-                if (/^\w+$/.test(slug)) set.add(slug);
+                if (isValidRoomSlug(slug)) set.add(slug);
             }
         }
         return set;
@@ -2360,8 +2490,8 @@
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
             mvAutoReplaceExcluded: [...mvState.autoReplaceExcluded].sort(),
-            roomVideoFilters: { ...roomFiltersCache },
-            roomUidBySlug: { ...roomUidMapCache },
+            roomVideoFilters: toPlainObject(roomFiltersCache),
+            roomUidBySlug: toPlainObject(roomUidMapCache),
         };
     }
 
@@ -2369,52 +2499,72 @@
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             return { ok: false, reason: 'invalid' };
         }
+        if (parsed.app !== undefined && parsed.app !== 'ChaturGrid' && parsed.app !== 'ChaturbateFullPageVideo') {
+            return { ok: false, reason: 'invalid' };
+        }
+        if (parsed.schemaVersion !== undefined && (typeof parsed.schemaVersion !== 'number' || parsed.schemaVersion !== 1)) {
+            return { ok: false, reason: 'invalid' };
+        }
+
+        // Stage all merged changes in memory before writing to storage (atomic-style commit).
+        const nextUidMap = loadStoredObject(ROOM_UID_MAP_KEY);
+        const nextFilters = loadStoredObject(VIDEO_FILTERS_KEY);
         let importedUids = 0;
         let importedFilters = 0;
+        let uidChanged = false;
+        let filterChanged = false;
 
         if (parsed.roomUidBySlug && typeof parsed.roomUidBySlug === 'object' && !Array.isArray(parsed.roomUidBySlug)) {
-            for (const [rawSlug, rawUid] of Object.entries(parsed.roomUidBySlug)) {
-                const slug = String(rawSlug || '').toLowerCase();
+            const entries = Object.entries(parsed.roomUidBySlug).slice(0, MAX_BACKUP_ENTRIES);
+            for (const [rawSlug, rawUid] of entries) {
+                const slug = String(rawSlug || '').trim().toLowerCase();
                 const uid = String(rawUid || '').trim().toUpperCase();
-                if (/^\w+$/.test(slug) && /^[A-Z0-9_-]{3,32}$/.test(uid)) {
-                    roomUidMapCache[slug] = uid;
+                if (isValidRoomSlug(slug) && /^[A-Z0-9_-]{3,32}$/.test(uid)) {
+                    nextUidMap[slug] = uid;
                     importedUids += 1;
+                    uidChanged = true;
                 }
             }
-            const uidKeys = Object.keys(roomUidMapCache);
-            if (uidKeys.length > MAX_UID_CACHE_ENTRIES) {
-                for (let i = 0; i < uidKeys.length - MAX_UID_CACHE_ENTRIES; i += 1) {
-                    delete roomUidMapCache[uidKeys[i]];
-                }
-            }
-            GM_setValue(ROOM_UID_MAP_KEY, { ...roomUidMapCache });
         }
 
         if (parsed.roomVideoFilters && typeof parsed.roomVideoFilters === 'object' && !Array.isArray(parsed.roomVideoFilters)) {
-            for (const [rawKey, rawVal] of Object.entries(parsed.roomVideoFilters)) {
+            const entries = Object.entries(parsed.roomVideoFilters).slice(0, MAX_BACKUP_ENTRIES);
+            for (const [rawKey, rawVal] of entries) {
+                if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
                 const key = String(rawKey || '').trim();
                 const isUidKey = /^uid:[A-Z0-9_-]{3,32}$/i.test(key);
                 const normalizedKey = isUidKey
                     ? `uid:${key.slice(4).toUpperCase()}`
-                    : (/^\w+$/.test(key) ? key.toLowerCase() : null);
+                    : (isValidRoomSlug(key) ? key.toLowerCase() : null);
                 if (!normalizedKey) continue;
                 const clean = sanitizeFilterObj(rawVal);
                 if (isDefaultFilter(clean)) continue;
-                const targetKey = !isUidKey && roomUidMapCache[normalizedKey]
-                    ? `uid:${roomUidMapCache[normalizedKey]}`
+                const targetKey = !isUidKey && Object.hasOwn(nextUidMap, normalizedKey)
+                    ? `uid:${nextUidMap[normalizedKey]}`
                     : normalizedKey;
-                roomFiltersCache[targetKey] = compactFilterForStorage(clean);
+                nextFilters[targetKey] = compactFilterForStorage(clean);
                 importedFilters += 1;
+                filterChanged = true;
             }
-            GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
         }
 
-        if (Number.isFinite(Number(parsed.cardWidth))) {
-            applyCardWidth(Number(parsed.cardWidth), true);
+        if (uidChanged) {
+            trimUidMapPreserveFiltered(nextUidMap, nextFilters);
+            roomUidMapCache = nextUidMap;
+            GM_setValue(ROOM_UID_MAP_KEY, toPlainObject(roomUidMapCache));
         }
-        if (Number.isFinite(Number(parsed.mvVolume))) {
-            mvState.volume = Math.min(1, Math.max(0.05, Number(parsed.mvVolume)));
+        if (filterChanged) {
+            roomFiltersCache = nextFilters;
+            GM_setValue(VIDEO_FILTERS_KEY, toPlainObject(roomFiltersCache));
+        }
+
+        if (typeof parsed.cardWidth === 'number' && Number.isFinite(parsed.cardWidth)) {
+            applyCardWidth(parsed.cardWidth, true);
+        }
+        if (typeof parsed.mvVolume === 'number' && Number.isFinite(parsed.mvVolume)) {
+            mvState.volume = Math.min(1, Math.max(0.05, parsed.mvVolume));
             GM_setValue(MV_VOLUME_KEY, mvState.volume);
+            for (const tile of mvState.tiles) tile.video.volume = mvState.volume;
         }
         if (typeof parsed.mvOnlyPublic === 'boolean') {
             mvState.onlyPublic = parsed.mvOnlyPublic;
@@ -2425,7 +2575,7 @@
             GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
         }
         if (Array.isArray(parsed.mvAutoReplaceExcluded)) {
-            mvState.autoReplaceExcluded = parseAutoReplaceExcluded(parsed.mvAutoReplaceExcluded);
+            mvState.autoReplaceExcluded = parseAutoReplaceExcluded(parsed.mvAutoReplaceExcluded.slice(0, MAX_BACKUP_ENTRIES));
             GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...mvState.autoReplaceExcluded].sort());
         }
 
@@ -2448,7 +2598,6 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        navigator.clipboard?.writeText(json).catch(() => {});
         const fCount = Object.keys(backup.roomVideoFilters).length;
         const uCount = Object.keys(backup.roomUidBySlug).length;
         showToast(t('backup.exportedToast', { filters: fCount, uids: uCount }));
@@ -2462,18 +2611,24 @@
     importFileInput.addEventListener('change', async () => {
         const file = importFileInput.files?.[0];
         if (!file) return;
+        if (file.size > MAX_BACKUP_BYTES) {
+            showToast(t('backup.invalidToast'));
+            return;
+        }
+        let parsed;
         try {
             const text = await file.text();
-            const parsed = JSON.parse(text);
-            const res = applySettingsBackupObject(parsed);
-            if (!res.ok) {
-                showToast(t('backup.invalidToast'));
-                return;
-            }
-            showToast(t('backup.importedToast', { filters: res.importedFilters, uids: res.importedUids }));
+            parsed = JSON.parse(text);
         } catch {
             showToast(t('backup.readErrorToast'));
+            return;
         }
+        const res = applySettingsBackupObject(parsed);
+        if (!res.ok) {
+            showToast(t('backup.invalidToast'));
+            return;
+        }
+        showToast(t('backup.importedToast', { filters: res.importedFilters, uids: res.importedUids }));
     });
 
     // Live Stream Quality Statistics (shared for Multi-View hover pills & single-room hotkey 'I')
@@ -2631,19 +2786,30 @@
 
     function setRoomFilter(roomName, rawFilter, persist = false, opts = {}) {
         const slug = roomName?.toLowerCase();
-        if (!slug) return;
+        if (!isValidRoomSlug(slug)) return;
         ensureRoomUid(slug);
         const storeKey = filterStorageKey(slug);
+        if (!storeKey) return;
         const clean = sanitizeFilterObj(rawFilter);
-        if (isDefaultFilter(clean)) {
-            delete roomFiltersCache[storeKey];
-            delete roomFiltersCache[slug];
-        } else {
-            roomFiltersCache[storeKey] = compactFilterForStorage(clean);
-            if (storeKey !== slug) delete roomFiltersCache[slug];
-        }
         if (persist) {
-            GM_setValue(VIDEO_FILTERS_KEY, { ...roomFiltersCache });
+            const latest = loadStoredObject(VIDEO_FILTERS_KEY);
+            if (isDefaultFilter(clean)) {
+                delete latest[storeKey];
+                delete latest[slug];
+            } else {
+                latest[storeKey] = compactFilterForStorage(clean);
+                if (storeKey !== slug) delete latest[slug];
+            }
+            roomFiltersCache = latest;
+            GM_setValue(VIDEO_FILTERS_KEY, toPlainObject(roomFiltersCache));
+        } else {
+            if (isDefaultFilter(clean)) {
+                delete roomFiltersCache[storeKey];
+                delete roomFiltersCache[slug];
+            } else {
+                roomFiltersCache[storeKey] = compactFilterForStorage(clean);
+                if (storeKey !== slug) delete roomFiltersCache[slug];
+            }
         }
         refreshAllVideoFilters(opts);
     }
@@ -2651,12 +2817,12 @@
     if (typeof GM_addValueChangeListener === 'function') {
         GM_addValueChangeListener(VIDEO_FILTERS_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
-            roomFiltersCache = newVal && typeof newVal === 'object' && !Array.isArray(newVal) ? { ...newVal } : {};
+            roomFiltersCache = createNullObj(newVal);
             refreshAllVideoFilters();
         });
         GM_addValueChangeListener(ROOM_UID_MAP_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
-            roomUidMapCache = newVal && typeof newVal === 'object' && !Array.isArray(newVal) ? { ...newVal } : {};
+            roomUidMapCache = createNullObj(newVal);
             refreshAllVideoFilters();
         });
     }
@@ -2742,6 +2908,8 @@
     let pausedUnderlying = null;
     let mvOriginRoom = null;
     let mvReturnUrl = null;
+    let lastClosedOriginRoom = null;
+    let lastClosedReturnUrl = null;
     let pendingMvHistoryPush = false;
     let mvPushedHistory = false;
     let suppressMvUrlSync = false;
@@ -2870,15 +3038,22 @@
     }
 
     function buildMultiViewUrl() {
-        const drawerPart = `mvd=${mvState.drawerOpen ? '1' : '0'}`;
-        if (!mvState.tiles.length) return `/followed-cams/?mv&${drawerPart}`;
-        const names = mvState.tiles.map((t) => t.label || t.slug).join(',');
-        const focusTile = (mvState.layout === 'focus' || mvState.layout === 'solo') && mvState.tiles.length >= 2
-            ? mvState.tiles.find((t) => t.slug === mvState.focusedSlug)
-            : null;
-        const focusSuffix = focusTile ? `&mvf=${focusTile.label || focusTile.slug}` : '';
-        const layoutSuffix = mvState.layout === 'solo' && mvState.tiles.length >= 2 ? '&mvl=solo' : '';
-        return `/followed-cams/?mv=${names}${focusSuffix}${layoutSuffix}&${drawerPart}`;
+        const params = new URLSearchParams();
+        if (mvState.tiles.length) {
+            const safeSlugs = mvState.tiles.map((t) => t.slug).filter(isValidRoomSlug);
+            params.set('mv', safeSlugs.join(','));
+            const focusTile = (mvState.layout === 'focus' || mvState.layout === 'solo') && mvState.tiles.length >= 2
+                ? mvState.tiles.find((t) => t.slug === mvState.focusedSlug && isValidRoomSlug(t.slug))
+                : null;
+            if (focusTile) params.set('mvf', focusTile.slug);
+            if (mvState.layout === 'solo' && mvState.tiles.length >= 2) params.set('mvl', 'solo');
+        } else {
+            params.set('mv', '');
+        }
+        params.set('mvd', mvState.drawerOpen ? '1' : '0');
+        // Keep comma separators readable (encodeURIComponent leaves slugs untouched since \w+ is URL-safe).
+        const qs = params.toString().replace(/%2C/g, ',').replace(/^mv=&/, 'mv&');
+        return `/followed-cams/?${qs}`;
     }
 
     function syncMultiViewUrl() {
@@ -2887,14 +3062,16 @@
         const current = location.pathname + location.search;
         const shouldPush = pendingMvHistoryPush;
         pendingMvHistoryPush = false;
-        if (current === desired && !shouldPush) return;
+        const prevState = (history.state && typeof history.state === 'object') ? history.state : {};
+        const stateObj = { ...prevState, fpvMv: true, returnUrl: mvReturnUrl, originRoom: mvOriginRoom };
+        if (current === desired && !shouldPush && history.state?.returnUrl === mvReturnUrl) return;
         isUpdatingMvUrl = true;
         try {
             if (shouldPush) {
-                history.pushState({ fpvMv: true }, '', desired);
+                history.pushState(stateObj, '', desired);
                 mvPushedHistory = true;
             } else {
-                history.replaceState({ fpvMv: true }, '', desired);
+                history.replaceState(stateObj, '', desired);
             }
         } catch {} finally {
             isUpdatingMvUrl = false;
@@ -2911,6 +3088,8 @@
             layout: spec.layout,
             focusedSlug: spec.focusedSlug,
             drawerOpen: spec.drawerOpen,
+            returnUrl: typeof history.state?.returnUrl === 'string' ? history.state.returnUrl : null,
+            originRoom: typeof history.state?.originRoom === 'string' ? history.state.originRoom : null,
         });
     }
 
@@ -2918,14 +3097,18 @@
         if (!raw) return null;
         const trimmed = String(raw).trim();
         if (!trimmed) return null;
-        if (/^\w+$/.test(trimmed)) {
-            const slug = trimmed.toLowerCase();
-            return NOT_ROOMS.includes(slug) ? null : { slug, label: trimmed };
+        if (isValidRoomSlug(trimmed)) {
+            return { slug: trimmed.toLowerCase(), label: trimmed };
         }
         try {
             const url = new URL(trimmed, location.origin);
+            const host = url.hostname.toLowerCase();
+            if ((url.protocol !== 'https:' && url.protocol !== 'http:')
+                || (host !== 'chaturbate.com' && !host.endsWith('.chaturbate.com'))) {
+                return null;
+            }
             const match = ROOM_PATH.exec(url.pathname)?.[1];
-            if (match && !NOT_ROOMS.includes(match.toLowerCase())) {
+            if (match && isValidRoomSlug(match)) {
                 return { slug: match.toLowerCase(), label: match };
             }
         } catch {}
@@ -2935,10 +3118,16 @@
     function loadPendingQueue() {
         const raw = GM_getValue(MV_QUEUE_KEY, []);
         if (!Array.isArray(raw)) return [];
-        return raw
-            .filter((item) => item && typeof item.slug === 'string' && /^\w+$/.test(item.slug))
-            .slice(0, MAX_MV_TILES)
-            .map((item) => ({ slug: item.slug.toLowerCase(), label: item.label || item.slug }));
+        const out = [];
+        const seen = new Set();
+        for (const item of raw) {
+            const slug = typeof item?.slug === 'string' ? item.slug.toLowerCase() : '';
+            if (!isValidRoomSlug(slug) || seen.has(slug)) continue;
+            seen.add(slug);
+            out.push({ slug, label: String(item.label || slug) });
+            if (out.length >= MAX_MV_TILES) break;
+        }
+        return out;
     }
 
     function savePendingQueue(list) {
@@ -3013,7 +3202,7 @@
         const seen = new Set();
         for (const item of raw.rooms) {
             const slug = String(item?.slug || '').toLowerCase();
-            if (!slug || !/^\w+$/.test(slug) || NOT_ROOMS.includes(slug) || seen.has(slug)) continue;
+            if (!isValidRoomSlug(slug) || seen.has(slug)) continue;
             seen.add(slug);
             rooms.push({ slug, label: String(item?.label || slug) });
             if (rooms.length >= MAX_MV_TILES) break;
@@ -3059,7 +3248,7 @@
             if (room) announceThisRoomTab(true);
             return;
         }
-        if (msg.type === 'tab-status' && msg.slug && /^\w+$/.test(msg.slug)) {
+        if (msg.type === 'tab-status' && isValidRoomSlug(msg.slug)) {
             remoteOpenTabs.set(msg.sender, {
                 slug: msg.slug.toLowerCase(),
                 label: msg.label || msg.slug,
@@ -3139,6 +3328,9 @@
         GM_addValueChangeListener(MV_AUTO_REPLACE_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
             mvState.autoReplace = Boolean(newVal);
+            if (!mvState.autoReplace) {
+                for (const tile of mvState.tiles) abortTileAutoReplace(tile);
+            }
             syncDrawerControlStates();
         });
         GM_addValueChangeListener(MV_AUTO_REPLACE_EXCLUDE_KEY, (_name, _oldVal, newVal, remote) => {
@@ -3156,11 +3348,13 @@
 
     function toggleAutoReplaceExcluded(slug, label) {
         const clean = slug?.toLowerCase();
-        if (!clean || !/^\w+$/.test(clean)) return;
+        if (!isValidRoomSlug(clean)) return;
+        const latest = parseAutoReplaceExcluded(GM_getValue(MV_AUTO_REPLACE_EXCLUDE_KEY, []));
         const excludedNow = !mvState.autoReplaceExcluded.has(clean);
-        if (excludedNow) mvState.autoReplaceExcluded.add(clean);
-        else mvState.autoReplaceExcluded.delete(clean);
-        GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...mvState.autoReplaceExcluded].sort());
+        if (excludedNow) latest.add(clean);
+        else latest.delete(clean);
+        mvState.autoReplaceExcluded = latest;
+        GM_setValue(MV_AUTO_REPLACE_EXCLUDE_KEY, [...latest].sort());
         syncDrawerControlStates();
         if (mvState.open && mvState.drawerOpen) renderMvDrawerList();
         showToast(excludedNow
@@ -3170,7 +3364,7 @@
 
     function sendOrQueueRoom(slug, label, { allowToggleOff = true } = {}) {
         const cleanSlug = slug?.toLowerCase();
-        if (!cleanSlug || !/^\w+$/.test(cleanSlug) || NOT_ROOMS.includes(cleanSlug)) return;
+        if (!isValidRoomSlug(cleanSlug)) return;
         const cleanLabel = label || cleanSlug;
 
         if (mvState.open) {
@@ -3259,7 +3453,7 @@
             return;
         }
         const slug = thumb.dataset.room;
-        if (!slug || !/^\w+$/.test(slug)) return;
+        if (!isValidRoomSlug(slug)) return;
         const rect = thumb.getBoundingClientRect();
         if (rect.width < 80 || rect.height < 50 || rect.bottom < 0 || rect.top > window.innerHeight) {
             hideCardMvButton();
@@ -3451,6 +3645,9 @@
         mvState.autoReplace = !mvState.autoReplace;
         GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
         syncDrawerControlStates();
+        if (!mvState.autoReplace) {
+            for (const tile of mvState.tiles) abortTileAutoReplace(tile);
+        }
         for (const tile of mvState.tiles) refreshTileStatusDisplay(tile);
         showToast(mvState.autoReplace ? t('toast.arEnabled') : t('toast.arDisabled'));
     });
@@ -3475,8 +3672,19 @@
     // Drag & Drop: internal tile drag swaps positions without pausing <video>;
     // drawer item drag replaces any target tile (even at 9/9) or adds on stage;
     // external Chaturbate link drop adds or replaces a tile.
+    const DND_NONCE = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const inFlightAutoReplaceCandidates = new Set();
     let draggedTileSlug = null;
     let draggedDrawerRoom = null;
+
+    function abortTileAutoReplace(tile) {
+        if (!tile) return;
+        if (tile.autoReplaceController) {
+            tile.autoReplaceController.abort();
+            tile.autoReplaceController = null;
+        }
+        tile.autoReplacing = false;
+    }
 
     function swapMultiViewTiles(slugA, slugB) {
         if (!slugA || !slugB || slugA === slugB) return;
@@ -3552,9 +3760,9 @@
             t.el.removeAttribute('data-dragging');
         }
         if (draggedDrawerRoom?.row) draggedDrawerRoom.row.removeAttribute('data-dragging');
-        const internalSlug = draggedTileSlug || event.dataTransfer?.getData('application/x-fpv-mv-tile') || '';
+        const internalSlug = draggedTileSlug || '';
         draggedTileSlug = null;
-        if (internalSlug) {
+        if (internalSlug && isValidRoomSlug(internalSlug)) {
             const targetSlug = overTileEl?.dataset.room;
             if (targetSlug && targetSlug !== internalSlug) {
                 swapMultiViewTiles(internalSlug, targetSlug);
@@ -3568,11 +3776,18 @@
             if (rawDrawer) {
                 try {
                     const obj = JSON.parse(rawDrawer);
-                    if (obj?.slug) drawerDrop = { slug: String(obj.slug).toLowerCase(), label: obj.label || obj.slug };
+                    if (obj && obj.nonce === DND_NONCE) {
+                        const validated = parseRoomInput(obj.slug);
+                        if (validated) {
+                            const safeLabel = isValidRoomSlug(obj.label) ? String(obj.label).trim() : validated.label;
+                            drawerDrop = { slug: validated.slug, label: safeLabel };
+                        }
+                    }
                 } catch {}
+                if (!drawerDrop) return;
             }
         }
-        if (drawerDrop) {
+        if (drawerDrop && isValidRoomSlug(drawerDrop.slug)) {
             if (overTileEl) {
                 const targetSlug = overTileEl.dataset.room;
                 if (!targetSlug || targetSlug === drawerDrop.slug) return;
@@ -3581,8 +3796,9 @@
                 } else {
                     const oldTile = mvState.tiles.find((t) => t.slug === targetSlug);
                     const oldLabel = oldTile?.label || targetSlug;
-                    replaceMultiViewTile(targetSlug, drawerDrop.slug, drawerDrop.label);
-                    showToast(t('toast.replaced', { old: oldLabel, next: drawerDrop.label }));
+                    if (replaceMultiViewTile(targetSlug, drawerDrop.slug, drawerDrop.label)) {
+                        showToast(t('toast.replaced', { old: oldLabel, next: drawerDrop.label }));
+                    }
                 }
                 return;
             }
@@ -3632,9 +3848,14 @@
         tile.state = state;
         tile.baseStatusMessage = message;
         if (state === 'live' || state === 'connecting') {
+            abortTileAutoReplace(tile);
             tile.unavailableSince = null;
             tile.unavailableReason = null;
-            tile.autoReplacing = false;
+            if (state === 'live') {
+                tile.reconnectAttempts = 0;
+                tile.reconnectAfter = 0;
+                tile.mediaRecoveryAttempts = 0;
+            }
         } else if (state === 'private' || state === 'offline' || state === 'locked') {
             if (tile.unavailableReason !== state) {
                 tile.unavailableSince = performance.now();
@@ -3673,40 +3894,63 @@
         syncVideoAspectRatio(tile.video);
     }
 
-    async function connectTileStream(tile) {
+    function isStreamableRoomInfo(data) {
+        if (!data?.success || String(data.room_status || '').toLowerCase() !== 'public' || !data.url) return false;
+        try {
+            return new URL(data.url).protocol === 'https:';
+        } catch {
+            return false;
+        }
+    }
+
+    function applyNonPublicTileStatus(tile, data) {
+        const status = String(data?.room_status || '').toLowerCase();
+        if (status === 'private') {
+            setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
+        } else if (status === 'hidden') {
+            setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
+        } else if (status === 'group') {
+            setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
+        } else if (status === 'offline') {
+            setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+        } else if (status === 'password protected' || status === 'password') {
+            setTileStatus(tile, 'locked', t('tile.password', { label: tile.label }));
+        } else if (status === 'away') {
+            setTileStatus(tile, 'retry', t('tile.away', { label: tile.label }));
+        } else {
+            setTileStatus(tile, 'retry', t('tile.waiting', { label: tile.label, status: status || t('tile.noSource') }));
+        }
+    }
+
+    function scheduleTileBackoffRetry(tile, message = null) {
+        tile.reconnectAttempts = (tile.reconnectAttempts || 0) + 1;
+        const delay = MV_RECONNECT_BACKOFF_MS[Math.min(tile.reconnectAttempts - 1, MV_RECONNECT_BACKOFF_MS.length - 1)];
+        tile.reconnectAfter = performance.now() + delay;
         destroyTileStream(tile);
+        setTileStatus(tile, 'retry', message || t('tile.retrying', { label: tile.label }));
+    }
+
+    async function connectTileStream(tile, { resetBackoff = false } = {}) {
+        abortTileAutoReplace(tile);
+        destroyTileStream(tile);
+        if (resetBackoff) {
+            tile.reconnectAttempts = 0;
+            tile.reconnectAfter = 0;
+        }
+        tile.mediaRecoveryAttempts = 0;
         const controller = new AbortController();
         tile.controller = controller;
         const { signal } = controller;
+        const now = performance.now();
+        tile.connectStartedAt = now;
+        tile.lastPollAt = now;
         setTileStatus(tile, 'connecting', t('tile.connecting', { label: tile.label }));
-        tile.lastPollAt = performance.now();
 
         try {
             const data = await fetchRoomStreamInfo(tile.slug, signal);
-            if (signal.aborted || !mvState.open) return;
-            const status = String(data?.room_status || '').toLowerCase();
-            if (status === 'private') {
-                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
-                return;
-            }
-            if (status === 'hidden') {
-                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
-                return;
-            }
-            if (status === 'group') {
-                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
-                return;
-            }
-            if (status === 'offline') {
-                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
-                return;
-            }
-            if (status === 'password protected') {
-                setTileStatus(tile, 'locked', t('tile.password', { label: tile.label }));
-                return;
-            }
-            if (!data?.success || status !== 'public' || !data.url || new URL(data.url).protocol !== 'https:') {
-                setTileStatus(tile, 'retry', t('tile.waiting', { label: tile.label, status: status || t('tile.noSource') }));
+            if (signal.aborted || !mvState.open || !mvState.tiles.includes(tile)) return;
+            if (!isStreamableRoomInfo(data)) {
+                applyNonPublicTileStatus(tile, data);
                 return;
             }
 
@@ -3725,17 +3969,19 @@
                 });
                 tile.hls = hls;
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                    if (signal.aborted) return;
+                    if (signal.aborted || tile.hls !== hls) return;
                     tile.streamPrepared = true;
                     updateTitle();
                 });
                 hls.on(Hls.Events.ERROR, (_, err) => {
-                    if (!err.fatal || signal.aborted) return;
-                    if (err.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                    if (!err.fatal || signal.aborted || tile.hls !== hls) return;
+                    if (err.type === Hls.ErrorTypes.MEDIA_ERROR && tile.mediaRecoveryAttempts < MV_MAX_MEDIA_RECOVERIES) {
+                        tile.mediaRecoveryAttempts += 1;
                         hls.recoverMediaError();
-                    } else {
-                        checkTileRemoteStatus(tile);
+                        return;
                     }
+                    scheduleTileBackoffRetry(tile);
+                    checkTileRemoteStatus(tile);
                 });
                 hls.attachMedia(tile.video);
                 hls.loadSource(data.url);
@@ -3758,58 +4004,55 @@
                 }
             });
         } catch {
-            if (!signal.aborted) {
-                setTileStatus(tile, 'retry', t('tile.retrying', { label: tile.label }));
+            if (!signal.aborted && mvState.open && mvState.tiles.includes(tile)) {
+                scheduleTileBackoffRetry(tile);
             }
         }
     }
 
     async function checkTileRemoteStatus(tile) {
-        if (!mvState.open || !mvState.tiles.includes(tile)) return;
+        if (!mvState.open || !mvState.tiles.includes(tile) || tile.statusPollInFlight) return;
+        tile.statusPollInFlight = true;
         tile.lastPollAt = performance.now();
         try {
             const data = await fetchRoomStreamInfo(tile.slug);
             if (!mvState.open || !mvState.tiles.includes(tile)) return;
-            const status = String(data?.room_status || '').toLowerCase();
-            if (status === 'public' && data?.success && data.url) {
+            if (isStreamableRoomInfo(data)) {
+                if (performance.now() < (tile.reconnectAfter || 0)) {
+                    if (tile.state === 'connecting' || tile.state === 'live') {
+                        destroyTileStream(tile);
+                        setTileStatus(tile, 'retry', t('tile.retrying', { label: tile.label }));
+                    }
+                    return;
+                }
                 connectTileStream(tile);
-            } else if (status === 'private') {
+            } else {
                 destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
-            } else if (status === 'hidden') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
-            } else if (status === 'group') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
-            } else if (status === 'offline') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+                applyNonPublicTileStatus(tile, data);
             }
-        } catch {}
+        } catch {
+            if (mvState.open && mvState.tiles.includes(tile) && tile.state === 'connecting') {
+                scheduleTileBackoffRetry(tile);
+            }
+        } finally {
+            tile.statusPollInFlight = false;
+        }
     }
 
     async function verifyBackgroundTileStatus(tile) {
-        if (!mvState.open || !mvState.tiles.includes(tile)) return;
+        if (!mvState.open || !mvState.tiles.includes(tile) || tile.statusPollInFlight) return;
+        tile.statusPollInFlight = true;
         tile.lastPollAt = performance.now();
         try {
             const data = await fetchRoomStreamInfo(tile.slug);
             if (!mvState.open || !mvState.tiles.includes(tile)) return;
-            const status = String(data?.room_status || '').toLowerCase();
-            if (status === 'private') {
+            if (!isStreamableRoomInfo(data)) {
                 destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
-            } else if (status === 'hidden') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.hidden', { label: tile.label }));
-            } else if (status === 'group') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'private', t('tile.group', { label: tile.label }));
-            } else if (status === 'offline') {
-                destroyTileStream(tile);
-                setTileStatus(tile, 'offline', t('tile.offline', { label: tile.label }));
+                applyNonPublicTileStatus(tile, data);
             }
-        } catch {}
+        } catch {} finally {
+            tile.statusPollInFlight = false;
+        }
     }
 
     function setMultiViewAudio(slug, toggleIfSame = false) {
@@ -3992,13 +4235,15 @@
         nextBtn.textContent = '›';
         nextBtn.title = t('tile.nextTitle');
         soloNav.append(prevBtn, soloPosEl, nextBtn);
+        const cleanSlug = String(slug || '').trim().toLowerCase();
+        const safeLabel = isValidRoomSlug(label) ? String(label).trim() : cleanSlug;
         const linkEl = document.createElement('a');
         linkEl.className = 'fpv-mv-room-link';
-        linkEl.href = `/${slug}/`;
+        linkEl.href = `/${encodeURIComponent(cleanSlug)}/`;
         linkEl.target = '_blank';
         linkEl.rel = 'noopener';
         linkEl.draggable = false;
-        linkEl.textContent = label;
+        linkEl.textContent = safeLabel;
         linkEl.title = t('tile.openRoomTitle');
         const statsPill = document.createElement('span');
         statsPill.className = 'fpv-mv-stats';
@@ -4049,8 +4294,8 @@
         el.append(video, statusEl, bar);
 
         const tile = {
-            slug,
-            label,
+            slug: cleanSlug,
+            label: safeLabel,
             el,
             bar,
             video,
@@ -4068,12 +4313,18 @@
             volTimer: null,
             hls: null,
             controller: null,
+            autoReplaceController: null,
             state: 'connecting',
             baseStatusMessage: '',
             unavailableSince: null,
             unavailableReason: null,
             autoReplacing: false,
             streamPrepared: false,
+            statusPollInFlight: false,
+            connectStartedAt: performance.now(),
+            reconnectAttempts: 0,
+            reconnectAfter: 0,
+            mediaRecoveryAttempts: 0,
             lastTime: -1,
             lastProgress: performance.now(),
             lastPollAt: -Infinity,
@@ -4118,7 +4369,7 @@
         });
         reloadBtn.addEventListener('click', (event) => {
             event.stopPropagation();
-            connectTileStream(tile);
+            connectTileStream(tile, { resetBackoff: true });
         });
         closeBtn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -4287,8 +4538,9 @@
     }
 
     function addMultiViewTile(slug, label) {
-        const cleanSlug = slug?.toLowerCase();
-        if (!cleanSlug || !/^\w+$/.test(cleanSlug) || NOT_ROOMS.includes(cleanSlug)) return false;
+        const cleanSlug = String(slug || '').trim().toLowerCase();
+        if (!isValidRoomSlug(cleanSlug)) return false;
+        const safeLabel = isValidRoomSlug(label) ? String(label).trim() : cleanSlug;
         const existing = mvState.tiles.find((t) => t.slug === cleanSlug);
         if (existing) {
             mvState.activeSlug = existing.slug;
@@ -4300,7 +4552,7 @@
             showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
             return false;
         }
-        const tile = buildTileElement(cleanSlug, label || cleanSlug);
+        const tile = buildTileElement(cleanSlug, safeLabel);
         mvState.tiles.push(tile);
         if (!mvState.activeSlug) mvState.activeSlug = tile.slug;
         if (!mvState.focusedSlug) mvState.focusedSlug = tile.slug;
@@ -4312,15 +4564,24 @@
     }
 
     function replaceMultiViewTile(oldSlug, newSlug, newLabel) {
+        const cleanNew = String(newSlug || '').trim().toLowerCase();
+        if (!isValidRoomSlug(cleanNew)) return false;
         const idx = mvState.tiles.findIndex((t) => t.slug === oldSlug);
-        if (idx === -1) return addMultiViewTile(newSlug, newLabel);
+        if (idx === -1) return addMultiViewTile(cleanNew, newLabel);
+        // Central uniqueness guard: never create duplicate tiles with the same slug.
+        const dupIdx = mvState.tiles.findIndex((t) => t.slug === cleanNew);
+        if (dupIdx !== -1 && dupIdx !== idx) return false;
+
         const oldTile = mvState.tiles[idx];
         const hadAudio = mvState.audioSlug === oldTile.slug;
         const hadFocus = mvState.focusedSlug === oldTile.slug;
+        abortTileAutoReplace(oldTile);
         destroyTileStream(oldTile);
+        disposeAudioGraph(oldTile.video);
         clearTimeout(oldTile.volTimer);
 
-        const newTile = buildTileElement(newSlug.toLowerCase(), newLabel || newSlug);
+        const safeLabel = isValidRoomSlug(newLabel) ? String(newLabel).trim() : cleanNew;
+        const newTile = buildTileElement(cleanNew, safeLabel);
         mvState.tiles[idx] = newTile;
         oldTile.el.replaceWith(newTile.el);
         mvState.activeSlug = newTile.slug;
@@ -4337,7 +4598,9 @@
         if (idx === -1) return;
         const wasSoloed = mvState.layout === 'solo' && mvState.focusedSlug === slug;
         const [removed] = mvState.tiles.splice(idx, 1);
+        abortTileAutoReplace(removed);
         destroyTileStream(removed);
+        disposeAudioGraph(removed.video);
         clearTimeout(removed.volTimer);
         removed.el.remove();
         if (wasSoloed) {
@@ -4479,11 +4742,11 @@
         const controller = new AbortController();
         followedFetchController = controller;
         try {
-            const resp = await fetch(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
+            const resp = await fetchWithTimeout(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 cache: 'no-store',
                 signal: controller.signal,
-            });
+            }, FETCH_TIMEOUT_MS);
             if (!resp.ok) return;
             const data = await resp.json();
             if (controller.signal.aborted || !Array.isArray(data?.rooms)) return;
@@ -4499,16 +4762,43 @@
 
     async function autoReplaceTileWithFollowed(tile) {
         if (!mvState.open || !mvState.autoReplace || tile.autoReplacing) return;
+        if (tile.state === 'live' || tile.state === 'connecting' || tile.streamPrepared) return;
+
+        const arController = new AbortController();
+        const arSignal = arController.signal;
+        tile.autoReplaceController = arController;
         tile.autoReplacing = true;
         refreshTileStatusDisplay(tile);
+
+        const isStillEligible = () => !arSignal.aborted
+            && mvState.open
+            && mvState.autoReplace
+            && mvState.tiles.includes(tile)
+            && tile.state !== 'live'
+            && tile.state !== 'connecting'
+            && !tile.streamPrepared;
+
+        let replaced = false;
         try {
+            // Freshly re-check the target tile before replacing it: if it recovered to public, reconnect it instead.
+            try {
+                const targetInfo = await fetchRoomStreamInfo(tile.slug, arSignal);
+                if (!isStillEligible()) return;
+                if (isStreamableRoomInfo(targetInfo)) {
+                    replaced = true; // prevent post-try unavailableSince rewrite
+                    connectTileStream(tile, { resetBackoff: true });
+                    return;
+                }
+            } catch {
+                if (!isStillEligible()) return;
+            }
+
             const now = performance.now();
             if (followedRoomsCache.length === 0 || now - lastFollowedFetchAt > 30000) {
                 await fetchFollowedOnlineRooms(false);
             }
-            if (!mvState.open || !mvState.autoReplace || !mvState.tiles.includes(tile) || tile.state === 'live') return;
+            if (!isStillEligible()) return;
 
-            const activeSet = new Set(mvState.tiles.map((t) => t.slug));
             const cutoff = Date.now() - 180000;
             for (const [slug, ts] of recentlyReplacedOut) {
                 if (ts < cutoff) recentlyReplacedOut.delete(slug);
@@ -4516,33 +4806,47 @@
 
             const candidates = followedRoomsCache.filter((r) => {
                 const slug = String(r.username || '').toLowerCase();
-                if (!slug || activeSet.has(slug) || recentlyReplacedOut.has(slug) || isAutoReplaceExcluded(slug)) return false;
+                if (!isValidRoomSlug(slug) || recentlyReplacedOut.has(slug) || isAutoReplaceExcluded(slug)) return false;
+                if (mvState.tiles.some((t) => t.slug === slug) || inFlightAutoReplaceCandidates.has(slug)) return false;
                 return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
             });
 
             for (const cand of candidates.slice(0, 6)) {
+                if (!isStillEligible()) return;
                 const candSlug = String(cand.username).toLowerCase();
+                if (mvState.tiles.some((t) => t.slug === candSlug) || inFlightAutoReplaceCandidates.has(candSlug)) continue;
+                inFlightAutoReplaceCandidates.add(candSlug);
                 try {
-                    const info = await fetchRoomStreamInfo(candSlug);
-                    if (!mvState.open || !mvState.autoReplace || !mvState.tiles.includes(tile) || tile.state === 'live') return;
-                    if (info?.success && String(info.room_status || '').toLowerCase() === 'public' && info.url) {
+                    const info = await fetchRoomStreamInfo(candSlug, arSignal);
+                    if (!isStillEligible()) return;
+                    if (mvState.tiles.some((t) => t.slug === candSlug)) continue;
+                    if (isStreamableRoomInfo(info)) {
                         const oldLabel = tile.label;
                         recentlyReplacedOut.set(tile.slug, Date.now());
-                        replaceMultiViewTile(tile.slug, candSlug, cand.username);
-                        showToast(t('toast.autoReplaced', { old: oldLabel, next: cand.username }));
-                        return;
+                        if (replaceMultiViewTile(tile.slug, candSlug, cand.username)) {
+                            replaced = true;
+                            showToast(t('toast.autoReplaced', { old: oldLabel, next: cand.username }));
+                            return;
+                        }
                     }
-                } catch {}
+                } catch {} finally {
+                    inFlightAutoReplaceCandidates.delete(candSlug);
+                }
             }
 
             // No free public followed cam right now: wait 20s before retrying
-            const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
-            tile.unavailableSince = performance.now() - limitMs + 20000;
+            if (isStillEligible()) {
+                const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
+                tile.unavailableSince = performance.now() - limitMs + 20000;
+            }
+        } catch {} finally {
+            if (tile.autoReplaceController === arController) {
+                tile.autoReplaceController = null;
+            }
             tile.autoReplacing = false;
-            refreshTileStatusDisplay(tile);
-        } catch {
-            tile.autoReplacing = false;
-            refreshTileStatusDisplay(tile);
+            if (!replaced && mvState.open && mvState.tiles.includes(tile)) {
+                refreshTileStatusDisplay(tile);
+            }
         }
     }
 
@@ -4557,11 +4861,15 @@
         scheduleMvDrawerRender();
     }
 
-    function fillTopFollowedCams(targetMax = null) {
+    async function fillTopFollowedCams(targetMax = null) {
+        if (followedRoomsCache.length === 0) {
+            await fetchFollowedOnlineRooms(false);
+        }
+        if (!mvState.open) return;
         const cap = Math.min(MAX_MV_TILES, targetMax ?? (mvState.tiles.length < 4 ? 4 : MAX_MV_TILES));
         const candidates = followedRoomsCache.filter((r) => {
             const slug = String(r.username || '').toLowerCase();
-            if (!slug || mvState.tiles.some((t) => t.slug === slug) || isAutoReplaceExcluded(slug)) return false;
+            if (!isValidRoomSlug(slug) || mvState.tiles.some((t) => t.slug === slug) || isAutoReplaceExcluded(slug)) return false;
             return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
         });
         for (const item of candidates) {
@@ -4696,8 +5004,12 @@
                     draggedDrawerRoom = { slug: rec.slug, label: rec.label, row };
                     event.dataTransfer.effectAllowed = 'copyMove';
                     try {
-                        event.dataTransfer.setData('application/x-fpv-mv-drawer', JSON.stringify({ slug: rec.slug, label: rec.label }));
-                        event.dataTransfer.setData('text/plain', `${location.origin}/${rec.slug}/`);
+                        event.dataTransfer.setData('application/x-fpv-mv-drawer', JSON.stringify({
+                            nonce: DND_NONCE,
+                            slug: rec.slug,
+                            label: rec.label,
+                        }));
+                        event.dataTransfer.setData('text/plain', `${location.origin}/${encodeURIComponent(rec.slug)}/`);
                     } catch {}
                     row.setAttribute('data-dragging', '');
                 });
@@ -4898,7 +5210,14 @@
 
     function openMultiView(seedRooms = null, options = {}) {
         if (!document.body) return;
-        const { fromUrl = false, layout = null, focusedSlug = null, drawerOpen = null } = options;
+        const {
+            fromUrl = false,
+            layout = null,
+            focusedSlug = null,
+            drawerOpen = null,
+            returnUrl = null,
+            originRoom = null,
+        } = options;
         stopPreview();
         hideCardMvButton();
         if (!style?.isConnected) style = GM_addStyle(CSS);
@@ -4906,9 +5225,12 @@
 
         const wasOpen = mvState.open;
         if (!wasOpen) {
-            mvOriginRoom = roomFromAddress();
+            const addrRoom = roomFromAddress();
+            mvOriginRoom = originRoom || addrRoom || null;
             const stripped = stripMvParamsFromUrl(location.href);
-            mvReturnUrl = fromUrl && mvOriginRoom ? '/followed-cams/' : stripped;
+            mvReturnUrl = (typeof returnUrl === 'string' && returnUrl.startsWith('/'))
+                ? returnUrl
+                : (fromUrl && addrRoom ? '/followed-cams/' : stripped);
             pendingMvHistoryPush = !fromUrl;
             if (fromUrl) mvPushedHistory = false;
             pauseUnderlyingSingleRoom();
@@ -4973,7 +5295,9 @@
         pendingMvHistoryPush = false;
         clearSoloUiIdle();
         for (const tile of mvState.tiles) {
+            abortTileAutoReplace(tile);
             destroyTileStream(tile);
+            disposeAudioGraph(tile.video);
             clearTimeout(tile.volTimer);
             tile.el.remove();
         }
@@ -4995,10 +5319,18 @@
 
         if (!fromPopState) {
             const restoreTarget = mvReturnUrl || '/followed-cams/';
+            lastClosedReturnUrl = mvReturnUrl;
+            lastClosedOriginRoom = mvOriginRoom;
             if (location.pathname + location.search + location.hash !== restoreTarget) {
                 isUpdatingMvUrl = true;
                 try {
                     if (closedCount > 0) {
+                        const prevState = (history.state && typeof history.state === 'object') ? history.state : {};
+                        history.replaceState(
+                            { ...prevState, fpvMv: true, returnUrl: mvReturnUrl, originRoom: mvOriginRoom },
+                            '',
+                            location.pathname + location.search + location.hash
+                        );
                         history.pushState({ fpvMvClosed: true }, '', restoreTarget);
                     } else {
                         history.replaceState(null, '', restoreTarget);
@@ -5129,8 +5461,8 @@
         }
         for (const tile of [...mvState.tiles]) {
             const hiddenBySolo = mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug;
-            if (tile.state === 'live' || tile.streamPrepared) {
-                if (!document.hidden && !hiddenBySolo && tile.state === 'live') {
+            if (tile.state === 'live') {
+                if (!document.hidden && !hiddenBySolo) {
                     const stats = collectVideoStats(tile.video, tile.hls);
                     if (stats) {
                         if (tile.statsLabel.textContent !== stats.compactText) tile.statsLabel.textContent = stats.compactText;
@@ -5144,13 +5476,31 @@
                 } else if (document.hidden && now - tile.lastPollAt >= 20000) {
                     verifyBackgroundTileStatus(tile);
                 }
+            } else if (tile.state === 'connecting') {
+                tile.statsPill.hidden = true;
+                if (document.hidden && tile.streamPrepared && now - tile.lastPollAt >= 20000) {
+                    verifyBackgroundTileStatus(tile);
+                } else if (!document.hidden && !hiddenBySolo
+                    && now - tile.connectStartedAt >= MV_CONNECT_TIMEOUT_MS
+                    && now - tile.lastPollAt >= 5000) {
+                    checkTileRemoteStatus(tile);
+                }
             } else {
                 tile.statsPill.hidden = true;
-                if ((tile.state === 'private' || tile.state === 'retry') && now - tile.lastPollAt >= PRIVATE_POLL_MS) {
+                const pollInterval = (tile.state === 'private' || tile.state === 'retry')
+                    ? PRIVATE_POLL_MS
+                    : MV_UNAVAILABLE_POLL_MS;
+                const backoffReady = now >= (tile.reconnectAfter || 0);
+                if (backoffReady && now - tile.lastPollAt >= pollInterval) {
                     checkTileRemoteStatus(tile);
                 }
             }
-            if (mvState.autoReplace && tile.unavailableSince !== null && !tile.autoReplacing) {
+            if (mvState.autoReplace
+                && tile.unavailableSince !== null
+                && !tile.autoReplacing
+                && tile.state !== 'live'
+                && tile.state !== 'connecting'
+                && !tile.streamPrepared) {
                 const limitMs = tile.unavailableReason === 'offline' ? MV_AUTOREPLACE_OFFLINE_MS : MV_AUTOREPLACE_PRIVATE_MS;
                 if (now - tile.unavailableSince >= limitMs) {
                     autoReplaceTileWithFollowed(tile);
@@ -5172,7 +5522,7 @@
 
     function roomFromAddress() {
         const name = ROOM_PATH.exec(location.pathname)?.[1].toLowerCase();
-        return name && !NOT_ROOMS.includes(name) ? name : null;
+        return name && isValidRoomSlug(name) ? name : null;
     }
 
     function effectiveRoom() {
@@ -5410,9 +5760,8 @@
         const targetRoom = room;
         const controller = new AbortController();
         privatePollController = controller;
-        fetchRoomStreamInfo(targetRoom, controller.signal)
+        fetchRoomStreamInfo(targetRoom, controller.signal, FETCH_TIMEOUT_MS)
             .then((data) => {
-                if (privatePollController === controller) privatePollController = null;
                 if (controller.signal.aborted || room !== targetRoom || live) return;
                 const status = String(data?.room_status || '').toLowerCase();
                 polledRoomStatus = status || null;
@@ -5422,7 +5771,7 @@
                     updateTitle();
                     return;
                 }
-                if (data?.success && status === 'public' && data.url) {
+                if (isStreamableRoomInfo(data)) {
                     if (publicSince === null) {
                         publicSince = performance.now();
                         log('private show ended (room is public), waiting for player or auto-reconnect');
@@ -5434,7 +5783,8 @@
                     nudgedAfterPrivate = false;
                 }
             })
-            .catch(() => {
+            .catch(() => {})
+            .finally(() => {
                 if (privatePollController === controller) privatePollController = null;
             });
     }
@@ -5787,6 +6137,7 @@
             restoreStyle(oldContainer, shown.containerStyle);
             restoreStyle(oldVideo, shown.videoStyle);
             oldVideo.controls = shown.controls;
+            if (!oldVideo.isConnected) disposeAudioGraph(oldVideo);
             shown = null;
             syncObservers();
             if (!live && document.fullscreenElement
@@ -6040,9 +6391,15 @@
         checkMultiViewHealth();
         updateSingleRoomStatsOsd();
     }
-    window.addEventListener('popstate', () => {
+    window.addEventListener('popstate', (event) => {
         if (isUpdatingMvUrl) return;
         const spec = parseMultiViewFromUrl();
+        const stateReturnUrl = typeof event.state?.returnUrl === 'string'
+            ? event.state.returnUrl
+            : lastClosedReturnUrl;
+        const stateOriginRoom = typeof event.state?.originRoom === 'string'
+            ? event.state.originRoom
+            : lastClosedOriginRoom;
         if (mvState.open && !spec) {
             closeMultiView({ fromPopState: true });
             return;
@@ -6057,6 +6414,8 @@
                     layout: spec.layout,
                     focusedSlug: spec.focusedSlug,
                     drawerOpen: spec.drawerOpen,
+                    returnUrl: stateReturnUrl,
+                    originRoom: stateOriginRoom,
                 });
                 return;
             }
@@ -6067,6 +6426,8 @@
                 layout: spec.layout,
                 focusedSlug: spec.focusedSlug,
                 drawerOpen: spec.drawerOpen,
+                returnUrl: stateReturnUrl,
+                originRoom: stateOriginRoom,
             });
             return;
         }
