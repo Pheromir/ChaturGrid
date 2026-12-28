@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.11.0
+// @version      1.11.1
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -742,7 +742,7 @@
     const MV_HUD_AUTOHIDE_KEY = 'mvHudAutoHide';
     const MV_LAST_SESSION_KEY = 'mvLastSession';
     const MAX_MV_TILES = 10;
-    const MV_HOST_TTL_MS = 15000;
+    const MV_HOST_TTL_MS = 25000;
     const MV_STALL_MS = 6500;
     const MV_CONNECT_TIMEOUT_MS = 15000;
     const MV_UNAVAILABLE_POLL_MS = 20000;
@@ -1384,7 +1384,7 @@
             background: transparent !important;
             z-index: 2147483647 !important;
         }
-        html[data-fpv-room-active] body :has([${ATTRIBUTE}]) {
+        html[data-fpv-room-active] [data-fpv-ancestor] {
             transform: none !important;
             translate: none !important;
             scale: none !important;
@@ -3251,11 +3251,13 @@
 
     document.addEventListener('pointerover', (event) => {
         if (event.pointerType === 'touch' || isMultiViewOpen()) return;
-        const anyThumb = event.target.closest(ALL_THUMBNAILS);
+        const targetEl = event.target instanceof Element ? event.target : null;
+        if (!targetEl) return;
+        const anyThumb = targetEl.closest(ALL_THUMBNAILS);
         if (anyThumb) positionCardMvButton(anyThumb);
         if (!document.documentElement.hasAttribute('data-fpv-list')
             || location.pathname.includes('/offline')) return;
-        const link = event.target.closest(THUMBNAIL);
+        const link = targetEl.closest(THUMBNAIL);
         if (!link || link === preview?.link) return;
         stopPreview();
         startPreview(link);
@@ -4501,7 +4503,7 @@
     }, true);
 
     function isListPage() {
-        if (effectiveRoom()) return false;
+        if (isMultiViewOpen() || effectiveRoom()) return false;
         if (document.querySelector('#chat-player') && !document.querySelector('#roomlist_root .RoomCardGrid')) {
             return false;
         }
@@ -4516,17 +4518,22 @@
         if (list) {
             if (!style?.isConnected) style = GM_addStyle(CSS);
             applyCardWidth(cardWidth);
-            const topSection = document.querySelector('.top-section');
-            const filterControls = topSection?.querySelector('.advanced-search-button-container');
-            if (filterControls) {
-                if (sizeControl.nextElementSibling !== filterControls) {
-                    topSection.insertBefore(sizeControl, filterControls);
+            // Wait until initial hydration completes before inserting into React-managed header/top-section.
+            if (document.readyState === 'complete') {
+                const topSection = document.querySelector('.top-section');
+                const filterControls = topSection?.querySelector('.advanced-search-button-container');
+                if (filterControls) {
+                    if (sizeControl.nextElementSibling !== filterControls) {
+                        topSection.insertBefore(sizeControl, filterControls);
+                    }
+                } else if (topSection) {
+                    if (sizeControl.parentElement !== topSection) topSection.append(sizeControl);
+                } else {
+                    const header = document.querySelector('.DesktopHeaderContainer');
+                    if (header && sizeControl.parentElement !== header) header.append(sizeControl);
                 }
-            } else {
-                const container = topSection || document.querySelector('.DesktopHeaderContainer');
-                if (container && sizeControl.parentElement !== container) container.append(sizeControl);
             }
-        } else {
+        } else if (sizeControl.isConnected) {
             sizeControl.remove();
         }
         const followed = list && FOLLOWED_ONLINE_PATH.test(location.pathname);
@@ -6512,7 +6519,7 @@
     function publishHostState({ heartbeat = false } = {}) {
         if (!mvState.open) return;
         const now = performance.now();
-        if (heartbeat && now - lastHostPublishAt < 6000) return;
+        if (heartbeat && now - lastHostPublishAt < 10000) return;
         lastHostPublishAt = now;
         const payload = {
             tabId: TAB_ID,
@@ -6719,15 +6726,17 @@
         GM_addValueChangeListener(MV_BUS_KEY, (_name, _oldVal, newVal, remote) => {
             if (remote && newVal) handleBusMessage(newVal);
         });
-        GM_addValueChangeListener(MV_HOST_KEY, (_name, _oldVal, _newVal, remote) => {
-            if (remote) {
-                syncCardBadgesAndBars();
-                syncHudButtons();
-            }
+        GM_addValueChangeListener(MV_HOST_KEY, (_name, oldVal, newVal, remote) => {
+            if (!remote) return;
+            const oldRooms = Array.isArray(oldVal?.rooms) ? oldVal.rooms.map((r) => r.slug).join(',') : '';
+            const newRooms = Array.isArray(newVal?.rooms) ? newVal.rooms.map((r) => r.slug).join(',') : '';
+            if (oldVal?.tabId === newVal?.tabId && oldRooms === newRooms) return;
+            syncCardBadgesAndBars({ force: true });
+            syncHudButtons();
         });
         GM_addValueChangeListener(MV_QUEUE_KEY, (_name, _oldVal, _newVal, remote) => {
             if (remote) {
-                syncCardBadgesAndBars();
+                syncCardBadgesAndBars({ force: true });
                 syncHudButtons();
             }
         });
@@ -6993,7 +7002,13 @@
     queueClearBtn.addEventListener('click', () => savePendingQueue([]));
     queueBar.append(queueBarText, queueOpenBtn, queueClearBtn);
 
-    function syncCardBadgesAndBars() {
+    let lastBadgeDomSig = '';
+
+    function syncCardBadgesAndBars({ force = false } = {}) {
+        if (mvState.open) {
+            queueBar.hidden = true;
+            return;
+        }
         const host = getRemoteHost();
         const queue = host ? [] : loadPendingQueue();
         const nextBadgeSig = host
@@ -7002,10 +7017,17 @@
         const badgesChanged = nextBadgeSig !== mvCardBadgeSig;
         mvCardBadgeSig = nextBadgeSig;
 
-        for (const thumb of document.querySelectorAll(ALL_THUMBNAILS)) {
-            const slug = thumb.dataset.room?.toLowerCase();
-            const info = getRoomSelectionStatus(slug, host, queue);
-            setAttr(thumb, 'data-fpv-mv-badge', info.badge || null);
+        const thumbs = document.querySelectorAll(ALL_THUMBNAILS);
+        const firstRoom = thumbs[0]?.dataset.room || '';
+        const lastRoom = thumbs.length > 1 ? (thumbs[thumbs.length - 1]?.dataset.room || '') : firstRoom;
+        const domSig = `${location.href}|${thumbs.length}|${firstRoom}|${lastRoom}`;
+        if (force || badgesChanged || domSig !== lastBadgeDomSig) {
+            lastBadgeDomSig = domSig;
+            for (const thumb of thumbs) {
+                const slug = thumb.dataset.room?.toLowerCase();
+                const info = getRoomSelectionStatus(slug, host, queue);
+                setAttr(thumb, 'data-fpv-mv-badge', info.badge || null);
+            }
         }
         if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
 
@@ -7469,6 +7491,7 @@
                     capLevelToPlayerSize: true,
                     maxBufferLength: manyTiles ? 6 : 10,
                     maxMaxBufferLength: manyTiles ? 12 : 20,
+                    maxBufferSize: manyTiles ? 15 * 1000 * 1000 : 30 * 1000 * 1000,
                     backBufferLength: 0,
                 });
                 tile.hls = hls;
@@ -8871,6 +8894,7 @@
         followedFetchController?.abort();
         const controller = new AbortController();
         followedFetchController = controller;
+        lastFollowedFetchAt = performance.now();
         try {
             const resp = await fetchWithTimeout(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
@@ -10533,6 +10557,7 @@
             const oldVideo = shown.video;
             const oldContainer = shown.container;
             oldContainer.removeAttribute(ATTRIBUTE);
+            for (const el of shown.ancestors || []) el.removeAttribute('data-fpv-ancestor');
             restoreStyle(oldContainer, shown.containerStyle);
             restoreStyle(oldVideo, shown.videoStyle);
             oldVideo.controls = shown.controls;
@@ -10548,9 +10573,17 @@
         if (video && !shown && video.parentElement) {
             if (!style?.isConnected) style = GM_addStyle(CSS);
             const container = video.parentElement;
+            const ancestors = [];
+            for (let el = container.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+                if (el !== document.body) {
+                    el.setAttribute('data-fpv-ancestor', '');
+                    ancestors.push(el);
+                }
+            }
             shown = {
                 video,
                 container,
+                ancestors,
                 controls: video.controls,
                 containerStyle: saveStyle(container, CONTAINER_STYLE),
                 videoStyle: saveStyle(video, VIDEO_SAVE_PROPS),
@@ -10825,11 +10858,15 @@
     function checkPage() {
         if (isUpdatingMvUrl) return;
         tryBootMultiViewFromUrl();
-        updateList();
-        update();
-        enforceHighestQuality();
+        if (!mvState.open) {
+            updateList();
+            update();
+            enforceHighestQuality();
+            updateSingleRoomStatsOsd();
+        } else {
+            updateList();
+        }
         checkMultiViewHealth();
-        updateSingleRoomStatsOsd();
     }
     window.addEventListener('popstate', (event) => {
         if (isUpdatingMvUrl) return;
@@ -10878,8 +10915,14 @@
         }
         checkPage();
     });
+    let navDebounceTimer = 0;
     window.navigation?.addEventListener('currententrychange', () => {
-        if (!isUpdatingMvUrl) checkPage();
+        if (isUpdatingMvUrl) return;
+        clearTimeout(navDebounceTimer);
+        navDebounceTimer = setTimeout(() => {
+            navDebounceTimer = 0;
+            if (!isUpdatingMvUrl) checkPage();
+        }, 150);
     });
     document.addEventListener('DOMContentLoaded', checkPage, { once: true });
     window.addEventListener('load', checkPage, { once: true });
