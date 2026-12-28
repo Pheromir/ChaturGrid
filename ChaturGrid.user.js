@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.10.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with adaptive low-letterbox L-layout 1+N Focus mode, Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.11.0
+// @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -741,7 +741,7 @@
     const MV_AR_PRIVATE_SEC_KEY = 'mvAutoReplacePrivateSec';
     const MV_HUD_AUTOHIDE_KEY = 'mvHudAutoHide';
     const MV_LAST_SESSION_KEY = 'mvLastSession';
-    const MAX_MV_TILES = 9;
+    const MAX_MV_TILES = 10;
     const MV_HOST_TTL_MS = 15000;
     const MV_STALL_MS = 6500;
     const MV_CONNECT_TIMEOUT_MS = 15000;
@@ -2448,6 +2448,16 @@
             grid-template-columns: repeat(3, 1fr);
             grid-template-rows: repeat(3, 1fr);
         }
+        #fpv-mv-stage[data-layout="grid"][data-count="10"] {
+            grid-template-columns: repeat(12, 1fr);
+            grid-template-rows: 4fr 3fr 4fr;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="10"] > .fpv-mv-tile {
+            grid-column: span 4;
+        }
+        #fpv-mv-stage[data-layout="grid"][data-count="10"] > .fpv-mv-tile[data-mv-grid-narrow] {
+            grid-column: span 3;
+        }
         #fpv-mv-stage[data-layout="focus"] {
             grid-auto-flow: dense;
         }
@@ -2476,7 +2486,8 @@
             grid-template-columns: repeat(4, 1fr);
             grid-template-rows: repeat(4, 1fr);
         }
-        #fpv-mv-stage[data-layout="focus"][data-count="9"] {
+        #fpv-mv-stage[data-layout="focus"][data-count="9"],
+        #fpv-mv-stage[data-layout="focus"][data-count="10"] {
             grid-template-columns: repeat(5, 1fr);
             grid-template-rows: repeat(5, 1fr);
         }
@@ -2493,7 +2504,8 @@
             grid-column: 1 / 4;
             grid-row: 1 / 4;
         }
-        #fpv-mv-stage[data-layout="focus"][data-count="9"] > .fpv-mv-tile[data-focused] {
+        #fpv-mv-stage[data-layout="focus"][data-count="9"] > .fpv-mv-tile[data-focused],
+        #fpv-mv-stage[data-layout="focus"][data-count="10"] > .fpv-mv-tile[data-focused] {
             grid-column: 1 / 5;
             grid-row: 1 / 5;
         }
@@ -6231,7 +6243,7 @@
     hud.append(roomFollowBtn, roomVolWrap, sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
 
     // =========================================================================
-    // Multi-View (up to 3x3 / 1+8 / Solo) & Cross-Tab Room Sending
+    // Multi-View (up to 10 cams: 3+4+3 / 1+9 / Solo) & Cross-Tab Room Sending
     // =========================================================================
     const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const mvChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('fpv_multiview_bus') : null;
@@ -6264,7 +6276,7 @@
 
     const mvState = {
         open: false,
-        layout: 'grid', // 'grid' (2x2 / 3x2 / 3x3) | 'focus' (1+N) | 'solo' (single full-page tile)
+        layout: 'grid', // 'grid' (2x2 / 3x2 / 3x3 / 3+4+3) | 'focus' (1+N) | 'solo' (single full-page tile)
         drawerOpen: false,
         drawerBeforeSolo: null,
         onlyPublic: Boolean(GM_getValue(MV_ONLY_PUBLIC_KEY, false)),
@@ -7156,7 +7168,7 @@
     mvRoot.append(mvStage, mvDrawer);
 
     // Drag & Drop: internal tile drag swaps positions without pausing <video>;
-    // drawer item drag replaces any target tile (even at 9/9) or adds on stage;
+    // drawer item drag replaces any target tile (even at 10/10) or adds on stage;
     // external Chaturbate link drop adds or replaces a tile.
     const DND_NONCE = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const inFlightAutoReplaceCandidates = new Set();
@@ -8016,6 +8028,7 @@
             const isFocused = mvState.layout === 'focus' && tile.slug === mvState.focusedSlug && count >= 2;
             const isSolo = isSoloLayout && tile.slug === mvState.focusedSlug;
             const isCenterRow = mvState.layout === 'grid' && count === 3 && i === 2;
+            const isGridNarrow = mvState.layout === 'grid' && count === 10 && i >= 3 && i <= 6;
             tile.el.style.order = String(i);
             tile.titleWrap.draggable = !isSoloLayout;
             tile.el.toggleAttribute('data-unmuted', isAudio);
@@ -8024,6 +8037,7 @@
             tile.el.toggleAttribute('data-solo', isSolo);
             tile.el.toggleAttribute('data-pinned', tile.pinned);
             tile.el.toggleAttribute('data-mv-center-row', isCenterRow);
+            tile.el.toggleAttribute('data-mv-grid-narrow', isGridNarrow);
             tile.gripEl.title = t('tile.gripTitle');
             tile.linkEl.title = t('tile.openRoomTitle');
             tile.prevBtn.title = t('tile.prevTitle');
@@ -8197,7 +8211,7 @@
             }
         }
 
-        // 2. Two-column right sidebar (1+5 .. 1+8, activates automatically on wide/ultrawide stages)
+        // 2. Two-column right sidebar (1+5 .. 1+9, activates automatically on wide/ultrawide stages)
         if (nSide >= 5) {
             const sideRows = Math.ceil(nSide / 2);
             const minRW = Math.max(480, W * 0.24);
@@ -8238,13 +8252,14 @@
             }
         }
 
-        // 3. L-Layout wrapping right + bottom (1+4 .. 1+8, eliminates black bars on 16:9 / 16:10)
+        // 3. L-Layout wrapping right + bottom (1+4 .. 1+9, eliminates black bars on 16:9 / 16:10)
         const lPairs = {
             5: [[2, 2]],
             6: [[2, 3]],
             7: [[3, 3], [2, 4]],
             8: [[3, 4]],
             9: [[4, 4], [3, 5]],
+            10: [[4, 5], [3, 6]],
         };
         for (const [r, b] of (lPairs[count] || [])) {
             const minRW = Math.max(150, W * 0.14);
@@ -8260,7 +8275,7 @@
                     const mW = Math.min(W - gap - minRW, Math.max(W - gap - maxRW, rawMW));
                     const res = buildFocusBottomFullGrid(r, b, mW, mH, W, H, gap);
                     if (!res) continue;
-                    const score = res.vid + res.main * FOCUS_MAIN_WEIGHT + (r >= b ? 0.35 : 0);
+                    const score = res.vid + res.main * FOCUS_MAIN_WEIGHT + (r >= b - 1 ? 0.35 : 0);
                     if (!best || score > best.score) best = { ...res, score };
                 }
             }
@@ -8269,7 +8284,7 @@
 
         // 4. Top-Main + Bottom-Grid (for narrow / half-screen / portrait viewports)
         if (W / H < 1.35) {
-            const bCols = nSide <= 2 ? nSide : (nSide <= 4 ? 2 : (nSide <= 6 ? 3 : 4));
+            const bCols = nSide <= 2 ? nSide : (nSide <= 4 ? 2 : (nSide <= 6 || nSide === 9 ? 3 : 4));
             const bRows = Math.ceil(nSide / bCols);
             const minMH = H * 0.35;
             const maxMH = H * 0.68;
@@ -9643,7 +9658,9 @@
         mvHudHideBtn.title = mvHudAutoHide ? t('hud.pinBarTitle') : t('hud.hideBarTitle');
         syncHudAutoHideState();
         mvLayoutBtn.hidden = !mvOpen || tileCount < 2;
-        const gridLabel = tileCount >= 7 ? '3×3 Grid' : (tileCount >= 5 ? '3×2 Grid' : '2×2 Grid');
+        const gridLabel = tileCount >= 10
+            ? '3+4+3 Grid'
+            : (tileCount >= 7 ? '3×3 Grid' : (tileCount >= 5 ? '3×2 Grid' : '2×2 Grid'));
         if (isSolo) {
             mvLayoutBtn.textContent = t('hud.layoutBackToGrid', { grid: gridLabel });
             mvLayoutBtn.title = t('hud.layoutBackToGridTitle', { grid: gridLabel });
