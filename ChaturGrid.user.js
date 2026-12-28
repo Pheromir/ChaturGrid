@@ -2366,9 +2366,7 @@
             overflow: hidden !important;
         }
         html[data-fpv-mv-open] > body > :not(#fpv-multiview):not(#fpv-hud):not(#fpv-hud-reveal):not(#fpv-filter-panel):not(#fpv-settings-backdrop):not(#fpv-toast) {
-            content-visibility: hidden !important;
-            contain-intrinsic-size: auto 100vh !important;
-            pointer-events: none !important;
+            display: none !important;
         }
         #fpv-multiview {
             position: fixed;
@@ -7713,7 +7711,6 @@
                     maxMaxBufferLength: limits.maxMaxBufferLength,
                     maxBufferSize: limits.maxBufferSize,
                     backBufferLength: 0,
-                    liveMaxLatencyDurationCount: 6,
                 });
                 tile.hls = hls;
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -9861,6 +9858,7 @@
         mvReturnUrl = null;
 
         resumeUnderlyingSingleRoom();
+        window.dispatchEvent(new Event('resize'));
         syncCardBadgesAndBars();
         update();
         updateList();
