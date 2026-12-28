@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.11.3
+// @version      1.12.0
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -2365,6 +2365,11 @@
         html[data-fpv-mv-open] > body {
             overflow: hidden !important;
         }
+        html[data-fpv-mv-open] > body > :not(#fpv-multiview):not(#fpv-hud):not(#fpv-hud-reveal):not(#fpv-filter-panel):not(#fpv-settings-backdrop):not(#fpv-toast) {
+            content-visibility: hidden !important;
+            contain-intrinsic-size: auto 100vh !important;
+            pointer-events: none !important;
+        }
         #fpv-multiview {
             position: fixed;
             inset: 0;
@@ -3145,10 +3150,10 @@
         return false;
     }
 
-    function recordLiveRoomStatus(roomSlug, rawStatus, { broadcast = true } = {}) {
+    function recordLiveRoomStatus(roomSlug, rawStatus, { broadcast = true, notifyUi = true } = {}) {
         const cleanSlug = String(roomSlug || '').trim().toLowerCase();
         const status = String(rawStatus || '').trim().toLowerCase();
-        if (!isValidRoomSlug(cleanSlug) || !status) return;
+        if (!isValidRoomSlug(cleanSlug) || !status) return false;
         const now = Date.now();
         const prevEntry = liveRoomStatuses.get(cleanSlug);
         const prev = prevEntry?.status;
@@ -3160,20 +3165,22 @@
         }
         if (prev !== status || wasExpired) {
             liveRoomStatusVersion += 1;
-            if (typeof onLiveRoomStatusChanged === 'function') {
+            if (notifyUi && typeof onLiveRoomStatusChanged === 'function') {
                 onLiveRoomStatusChanged(cleanSlug, status);
             }
             if (broadcast && typeof broadcastLiveRoomStatus === 'function') {
                 broadcastLiveRoomStatus(cleanSlug, status);
             }
+            return true;
         }
+        return false;
     }
 
     function getCsrfToken() {
         return document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
     }
 
-    async function fetchRoomStreamInfo(roomSlug, signal, timeoutMs = FETCH_TIMEOUT_MS) {
+    async function fetchRoomStreamInfo(roomSlug, signal, timeoutMs = FETCH_TIMEOUT_MS, { notifyUi = true } = {}) {
         const cleanSlug = String(roomSlug || '').trim().toLowerCase();
         if (!isValidRoomSlug(cleanSlug)) throw new Error('Invalid room slug');
         const headers = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -3189,7 +3196,7 @@
         const data = await response.json();
         const liveStatus = String(data?.room_status || '').toLowerCase();
         if (cleanSlug && liveStatus) {
-            recordLiveRoomStatus(cleanSlug, liveStatus, { broadcast: true });
+            recordLiveRoomStatus(cleanSlug, liveStatus, { broadcast: true, notifyUi });
         }
         return data;
     }
@@ -3261,7 +3268,6 @@
                     maxBufferLength: 4,
                     maxMaxBufferLength: 8,
                     backBufferLength: 0,
-                    enableWorker: false,
                 });
                 hls.on(Hls.Events.ERROR, (_, error) => {
                     if (error.fatal) fail(error.details);
@@ -3279,12 +3285,16 @@
         }
     }
 
+    let cardFloatScrollRaf = 0;
+
     document.addEventListener('pointerover', (event) => {
         if (event.pointerType === 'touch' || isMultiViewOpen()) return;
         const targetEl = event.target instanceof Element ? event.target : null;
         if (!targetEl) return;
         const anyThumb = targetEl.closest(ALL_THUMBNAILS);
-        if (anyThumb) positionCardMvButton(anyThumb);
+        if (anyThumb && (anyThumb !== hoveredCardThumb || cardMvFloatBtn.hidden)) {
+            positionCardMvButton(anyThumb);
+        }
         if (!document.documentElement.hasAttribute('data-fpv-list')
             || location.pathname.includes('/offline')) return;
         const link = targetEl.closest(THUMBNAIL);
@@ -3302,7 +3312,12 @@
         }
     }, true);
     window.addEventListener('scroll', () => {
-        if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
+        if (hoveredCardThumb && !cardFloatScrollRaf) {
+            cardFloatScrollRaf = requestAnimationFrame(() => {
+                cardFloatScrollRaf = 0;
+                if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb, { geometryOnly: true });
+            });
+        }
         closeTagContextMenu();
     }, { passive: true });
     window.addEventListener('resize', () => closeTagContextMenu(), { passive: true });
@@ -3880,6 +3895,26 @@
     let cachedStateRoomsRef = null;
     let cachedStateVersion = 0;
     let cachedStateBySlug = new Map();
+    let cachedKwRulesRef = null;
+    let cachedCompiledKwRules = [];
+    let roomGridMutationSeq = 0;
+
+    function getCompiledExcludedKwRules() {
+        if (excludedRoomKeywords === cachedKwRulesRef) return cachedCompiledKwRules;
+        cachedKwRulesRef = excludedRoomKeywords;
+        cachedCompiledKwRules = excludedRoomKeywords.map((term) => {
+            const isTagOnly = term.startsWith('#');
+            const cleanTag = isTagOnly ? term.slice(1) : term;
+            const escaped = cleanTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return {
+                term,
+                isTagOnly,
+                cleanTag,
+                tagRe: new RegExp(`#${escaped}(?![a-z0-9_])`, 'i'),
+            };
+        });
+        return cachedCompiledKwRules;
+    }
 
     function getCachedStateBySlug() {
         const stateRooms = Array.isArray(history.state?.rmlstResult?.rooms) ? history.state.rmlstResult.rooms : null;
@@ -3942,15 +3977,19 @@
     function syncListFilterUis({ skipInputSync = false, force = false } = {}) {
         const isFollowedPage = FOLLOWED_ONLINE_PATH.test(location.pathname);
         const isGenderRestrictedPage = detectPageGenderRestriction() !== null;
-        const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
+        const grid = observedRoomGrid?.isConnected
+            ? observedRoomGrid
+            : document.querySelector('#roomlist_root .RoomCardGrid');
+        const cardCount = grid ? grid.childElementCount : 0;
         const stateBySlug = getCachedStateBySlug();
-        const firstSlug = cards[0]?.querySelector('.RoomCardThumbnail[data-room]')?.dataset.room || '';
-        const lastSlug = cards.length > 1
-            ? (cards[cards.length - 1]?.querySelector('.RoomCardThumbnail[data-room]')?.dataset.room || '')
+        const firstSlug = grid?.firstElementChild?.querySelector?.('.RoomCardThumbnail[data-room]')?.dataset.room || '';
+        const lastSlug = cardCount > 1
+            ? (grid?.lastElementChild?.querySelector?.('.RoomCardThumbnail[data-room]')?.dataset.room || '')
             : firstSlug;
         const filterSig = [
             location.href,
-            cards.length,
+            cardCount,
+            roomGridMutationSeq,
             firstSlug,
             lastSlug,
             activeLocale(),
@@ -3971,21 +4010,12 @@
         if (!force && filterSig === listFilterLastSig) return;
         listFilterLastSig = filterSig;
 
+        const cards = grid ? grid.querySelectorAll(':scope > .RoomCard') : [];
         const followedCacheSet = new Set(
             followedRoomsCache.map((r) => String(r?.username || '').toLowerCase()).filter(Boolean)
         );
 
-        const parsedKwRules = excludedRoomKeywords.map((term) => {
-            const isTagOnly = term.startsWith('#');
-            const cleanTag = isTagOnly ? term.slice(1) : term;
-            const escaped = cleanTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            return {
-                term,
-                isTagOnly,
-                cleanTag,
-                tagRe: new RegExp(`#${escaped}(?![a-z0-9_])`, 'i'),
-            };
-        });
+        const parsedKwRules = getCompiledExcludedKwRules();
 
         const badgeCounts = Object.create(null);
         for (const badge of ROOM_STATUS_BADGES) badgeCounts[badge.id] = 0;
@@ -4323,8 +4353,12 @@
         if (grid === observedRoomGrid) return;
         listGridObserver?.disconnect();
         observedRoomGrid = grid;
+        roomGridMutationSeq += 1;
         if (grid) {
-            listGridObserver = new MutationObserver(() => scheduleListFilterSync());
+            listGridObserver = new MutationObserver(() => {
+                roomGridMutationSeq += 1;
+                scheduleListFilterSync();
+            });
             listGridObserver.observe(grid, { childList: true });
         }
     }
@@ -6063,20 +6097,25 @@
     }
 
     function refreshAllVideoFilters(opts = {}) {
-        if (shown && room) {
-            enforceLayout(opts);
-        } else if (live?.video && room) {
-            applyVideoFilter(live.video, room, opts);
+        const targetSlug = opts.targetSlug || null;
+        if (!mvState.open && room && (!targetSlug || targetSlug === room)) {
+            if (opts.audioOnly) {
+                if (live?.video) applyAudioFilter(live.video, room, opts);
+            } else if (shown) {
+                enforceLayout(opts);
+            } else if (live?.video) {
+                applyVideoFilter(live.video, room, opts);
+            }
         }
         applyMultiViewFilters(opts);
         syncFilterUi();
-        if (typeof syncRoomVolumeUi === 'function') syncRoomVolumeUi();
+        if (!mvState.open && typeof syncRoomVolumeUi === 'function') syncRoomVolumeUi();
     }
 
     function setRoomFilter(roomName, rawFilter, persist = false, opts = {}) {
         const slug = roomName?.toLowerCase();
         if (!isValidRoomSlug(slug)) return;
-        ensureRoomUid(slug);
+        if (persist || !opts.audioOnly || saveRoomAudioSettings) ensureRoomUid(slug);
         const storeKey = filterStorageKey(slug);
         if (!storeKey) return;
         const clean = sanitizeFilterObj(rawFilter);
@@ -6122,7 +6161,7 @@
                 if (storeKey !== slug) delete roomFiltersCache[slug];
             }
         }
-        refreshAllVideoFilters(opts);
+        refreshAllVideoFilters({ ...opts, targetSlug: slug });
     }
 
     function setRoomVolume(roomName, volPct, persist = false, opts = {}) {
@@ -6329,6 +6368,11 @@
         tiles: [],
     };
     let soloIdleTimer = null;
+    let soloIdleActive = false;
+    let soloMouseListenerAttached = false;
+    let lastSoloMouseBumpAt = -Infinity;
+    let hoveredMvTile = null;
+    let syncMultiViewTileAudioUi = () => {};
 
     isMultiViewOpen = () => mvState.open;
     getActiveMultiViewRoom = () => {
@@ -6337,13 +6381,29 @@
         return tile ? { slug: tile.slug, label: tile.label } : null;
     };
     applyMultiViewFilters = (opts = {}) => {
+        if (!mvState.open || !mvState.tiles.length) return;
+        const targetSlug = opts.targetSlug || null;
+        if (targetSlug && !opts.clearSessionAudio) {
+            const tile = mvState.tiles.find((t) => t.slug === targetSlug);
+            if (!tile) return;
+            const tileOpts = opts.fromUserGesture && (tile.slug === mvState.activeSlug || tile.slug === mvState.audioSlug)
+                ? { fromUserGesture: true }
+                : {};
+            if (opts.audioOnly) {
+                applyAudioFilter(tile.video, tile.slug, tileOpts);
+                syncMultiViewTileAudioUi(tile);
+            } else {
+                applyVideoFilter(tile.video, tile.slug, tileOpts);
+            }
+            return;
+        }
         for (const tile of mvState.tiles) {
             const tileOpts = opts.fromUserGesture && (tile.slug === mvState.activeSlug || tile.slug === mvState.audioSlug)
                 ? { fromUserGesture: true }
                 : {};
             applyVideoFilter(tile.video, tile.slug, tileOpts);
         }
-        if (mvState.open) syncMultiViewTilesUi();
+        syncMultiViewTilesUi();
     };
 
     listMvBtn.append(
@@ -6547,12 +6607,19 @@
     }
 
     let lastHostPublishAt = -Infinity;
+    let lastPublishedHostRoomsSig = null;
 
     function publishHostState({ heartbeat = false } = {}) {
         if (!mvState.open) return;
         const now = performance.now();
-        if (heartbeat && now - lastHostPublishAt < 10000) return;
+        const roomsSig = mvState.tiles.map((t) => `${t.slug}:${t.label}`).join(',');
+        if (heartbeat) {
+            if (now - lastHostPublishAt < 10000) return;
+        } else if (roomsSig === lastPublishedHostRoomsSig && now - lastHostPublishAt < 10000) {
+            return;
+        }
         lastHostPublishAt = now;
+        lastPublishedHostRoomsSig = roomsSig;
         const payload = {
             tabId: TAB_ID,
             ts: Date.now(),
@@ -6562,6 +6629,8 @@
     }
 
     function clearHostStateIfOwned() {
+        lastPublishedHostRoomsSig = null;
+        lastHostPublishAt = -Infinity;
         const host = GM_getValue(MV_HOST_KEY, null);
         if (host?.tabId === TAB_ID) {
             GM_setValue(MV_HOST_KEY, null);
@@ -6961,7 +7030,11 @@
         };
     }
 
-    function positionCardMvButton(thumb) {
+    const floatBtnWidthByLabel = new Map();
+    let cachedCardMvBtnWidth = 88;
+    let hoveredCardStarEl = null;
+
+    function positionCardMvButton(thumb, { geometryOnly = false } = {}) {
         if (!thumb || !thumb.isConnected || isMultiViewOpen() || location.pathname.includes('/offline')) {
             hideCardMvButton();
             return;
@@ -6973,40 +7046,49 @@
             hideCardMvButton();
             return;
         }
-        hoveredCardThumb = thumb;
-        if (!style?.isConnected) style = GM_addStyle(CSS);
-        if (!cardMvFloatBtn.isConnected && document.body) document.body.append(cardMvFloatBtn);
-
-        const state = getRoomSelectionStatus(slug);
-        cardMvFloatBtn.toggleAttribute('data-active', state.active);
-        if (state.remote) {
-            cardMvFloatBtn.textContent = state.active ? t('card.inRemote') : t('card.sendRemote');
-            cardMvFloatBtn.title = state.active
-                ? t('card.removeRemoteTitle')
-                : t('card.sendRemoteTitle');
-        } else {
-            cardMvFloatBtn.textContent = state.active ? t('card.selected') : t('card.select');
-            cardMvFloatBtn.title = state.active
-                ? t('card.removeQueueTitle')
-                : t('card.addQueueTitle');
+        const thumbChanged = hoveredCardThumb !== thumb;
+        if (thumbChanged || !hoveredCardStarEl?.isConnected) {
+            const card = thumb.closest('.RoomCard');
+            hoveredCardStarEl = card?.querySelector('[data-testid="follow-star"], .RoomCard__followStar') || null;
         }
-        cardMvFloatBtn.hidden = false;
-        const btnWidth = cardMvFloatBtn.offsetWidth || 88;
-        const card = thumb.closest('.RoomCard');
-        const star = card?.querySelector('[data-testid="follow-star"], .RoomCard__followStar');
         let rightEdge = rect.right - 6;
-        if (star) {
-            const sr = star.getBoundingClientRect();
+        if (hoveredCardStarEl) {
+            const sr = hoveredCardStarEl.getBoundingClientRect();
             if (sr.width > 0 && sr.height > 0 && sr.top < rect.top + 48 && sr.right > rect.right - 60) {
                 rightEdge = Math.min(rightEdge, sr.left - 8);
             }
         }
+        hoveredCardThumb = thumb;
+
+        if (!geometryOnly || thumbChanged || cardMvFloatBtn.hidden) {
+            if (!style?.isConnected) style = GM_addStyle(CSS);
+            if (!cardMvFloatBtn.isConnected && document.body) document.body.append(cardMvFloatBtn);
+
+            const state = getRoomSelectionStatus(slug);
+            setAttr(cardMvFloatBtn, 'data-active', state.active);
+            const nextLabel = state.remote
+                ? (state.active ? t('card.inRemote') : t('card.sendRemote'))
+                : (state.active ? t('card.selected') : t('card.select'));
+            const nextTitle = state.remote
+                ? (state.active ? t('card.removeRemoteTitle') : t('card.sendRemoteTitle'))
+                : (state.active ? t('card.removeQueueTitle') : t('card.addQueueTitle'));
+            setText(cardMvFloatBtn, nextLabel);
+            setAttr(cardMvFloatBtn, 'title', nextTitle);
+            if (cardMvFloatBtn.hidden) cardMvFloatBtn.hidden = false;
+            let measured = floatBtnWidthByLabel.get(nextLabel);
+            if (!measured) {
+                measured = cardMvFloatBtn.offsetWidth || 88;
+                if (measured > 0) floatBtnWidthByLabel.set(nextLabel, measured);
+            }
+            cachedCardMvBtnWidth = measured || 88;
+        }
         cardMvFloatBtn.style.top = `${Math.max(4, Math.round(rect.top + 6))}px`;
-        cardMvFloatBtn.style.left = `${Math.max(4, Math.round(rightEdge - btnWidth))}px`;
+        cardMvFloatBtn.style.left = `${Math.max(4, Math.round(rightEdge - cachedCardMvBtnWidth))}px`;
     }
 
     function hideCardMvButton() {
         hoveredCardThumb = null;
+        hoveredCardStarEl = null;
         cardMvFloatBtn.hidden = true;
     }
 
@@ -7049,19 +7131,25 @@
         const badgesChanged = nextBadgeSig !== mvCardBadgeSig;
         mvCardBadgeSig = nextBadgeSig;
 
-        const thumbs = document.querySelectorAll(ALL_THUMBNAILS);
-        const firstRoom = thumbs[0]?.dataset.room || '';
-        const lastRoom = thumbs.length > 1 ? (thumbs[thumbs.length - 1]?.dataset.room || '') : firstRoom;
-        const domSig = `${location.href}|${thumbs.length}|${firstRoom}|${lastRoom}`;
+        const grid = observedRoomGrid?.isConnected
+            ? observedRoomGrid
+            : document.querySelector('#roomlist_root .RoomCardGrid');
+        const gridCount = grid ? grid.childElementCount : 0;
+        const firstRoom = grid?.firstElementChild?.querySelector?.('.RoomCardThumbnail[data-room]')?.dataset.room || '';
+        const lastRoom = gridCount > 1
+            ? (grid?.lastElementChild?.querySelector?.('.RoomCardThumbnail[data-room]')?.dataset.room || '')
+            : firstRoom;
+        const domSig = `${location.href}|${gridCount}|${roomGridMutationSeq}|${firstRoom}|${lastRoom}`;
         if (force || badgesChanged || domSig !== lastBadgeDomSig) {
             lastBadgeDomSig = domSig;
+            const thumbs = document.querySelectorAll(ALL_THUMBNAILS);
             for (const thumb of thumbs) {
                 const slug = thumb.dataset.room?.toLowerCase();
                 const info = getRoomSelectionStatus(slug, host, queue);
                 setAttr(thumb, 'data-fpv-mv-badge', info.badge || null);
             }
+            if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
         }
-        if (hoveredCardThumb) positionCardMvButton(hoveredCardThumb);
 
         const listCount = host ? (host.rooms?.length || 0) : queue.length;
         const desiredListText = listCount > 0
@@ -7270,36 +7358,44 @@
         return null;
     }
 
+    let lastDragOverTileEl = undefined;
+
+    function clearTileDropHighlights() {
+        lastDragOverTileEl = undefined;
+        for (const t of mvState.tiles) t.el.removeAttribute('data-drop');
+    }
+
     mvRoot.addEventListener('dragover', (event) => {
         if (!mvState.open) return;
         event.preventDefault();
         const overTile = event.target.closest('.fpv-mv-tile');
+        let highlightTile = null;
         if (draggedTileSlug) {
             event.dataTransfer.dropEffect = overTile ? 'move' : 'none';
-            for (const t of mvState.tiles) {
-                t.el.toggleAttribute('data-drop', t.el === overTile && t.slug !== draggedTileSlug);
-            }
-            return;
-        }
-        if (draggedDrawerRoom) {
+            highlightTile = overTile && overTile.dataset.room !== draggedTileSlug ? overTile : null;
+        } else if (draggedDrawerRoom) {
             const overStage = Boolean(event.target.closest('#fpv-mv-stage'));
             if (overTile) {
                 const same = overTile.dataset.room === draggedDrawerRoom.slug;
                 event.dataTransfer.dropEffect = same ? 'none' : 'move';
+                highlightTile = same ? null : overTile;
             } else {
                 event.dataTransfer.dropEffect = overStage ? 'copy' : 'none';
             }
-            for (const t of mvState.tiles) {
-                t.el.toggleAttribute('data-drop', t.el === overTile && t.slug !== draggedDrawerRoom.slug);
-            }
-            return;
+        } else {
+            event.dataTransfer.dropEffect = 'copy';
+            highlightTile = overTile;
         }
-        event.dataTransfer.dropEffect = 'copy';
-        for (const t of mvState.tiles) t.el.toggleAttribute('data-drop', t.el === overTile);
+        if (highlightTile !== lastDragOverTileEl) {
+            lastDragOverTileEl = highlightTile;
+            for (const t of mvState.tiles) {
+                setAttr(t.el, 'data-drop', t.el === highlightTile);
+            }
+        }
     });
     mvRoot.addEventListener('dragleave', (event) => {
         if (!mvRoot.contains(event.relatedTarget)) {
-            for (const t of mvState.tiles) t.el.removeAttribute('data-drop');
+            clearTileDropHighlights();
         }
     });
     mvRoot.addEventListener('drop', (event) => {
@@ -7307,6 +7403,7 @@
         event.preventDefault();
         const overTileEl = event.target.closest('.fpv-mv-tile');
         const overStage = Boolean(event.target.closest('#fpv-mv-stage'));
+        lastDragOverTileEl = undefined;
         for (const t of mvState.tiles) {
             t.el.removeAttribute('data-drop');
             t.el.removeAttribute('data-dragging');
@@ -7439,8 +7536,99 @@
         }
     }
 
+    function getMvHlsBufferLimits(tileCount = mvState.tiles.length) {
+        const manyTiles = tileCount >= 5;
+        return {
+            maxBufferLength: manyTiles ? 6 : 10,
+            maxMaxBufferLength: manyTiles ? 12 : 20,
+            maxBufferSize: manyTiles ? 15 * 1000 * 1000 : 30 * 1000 * 1000,
+        };
+    }
+
+    function syncMultiViewHlsBufferCaps() {
+        const limits = getMvHlsBufferLimits(mvState.tiles.length);
+        for (const tile of mvState.tiles) {
+            const cfg = tile.hls?.config;
+            if (!cfg) continue;
+            cfg.maxBufferLength = limits.maxBufferLength;
+            cfg.maxMaxBufferLength = limits.maxMaxBufferLength;
+            cfg.maxBufferSize = limits.maxBufferSize;
+        }
+    }
+
+    function shouldSuspendTileInSolo(tile) {
+        return Boolean(
+            mvState.open
+            && mvState.layout === 'solo'
+            && mvState.tiles.length >= 2
+            && tile.slug !== mvState.focusedSlug
+            && tile.slug !== mvState.audioSlug
+        );
+    }
+
+    function syncSoloTileStreamState(tile) {
+        if (!tile) return;
+        if (shouldSuspendTileInSolo(tile)) {
+            if (!tile.soloSuspended && (tile.state === 'live' || tile.streamPrepared)) {
+                tile.soloSuspended = true;
+                tile.soloSuspendedAt = performance.now();
+                clearTimeout(tile.soloResumeVerifyTimer);
+                tile.soloResumeVerifyTimer = null;
+                try { tile.hls?.stopLoad(); } catch {}
+                try { if (!tile.video.paused) tile.video.pause(); } catch {}
+            }
+            return;
+        }
+        if (!tile.soloSuspended) return;
+        const suspendedMs = performance.now() - (tile.soloSuspendedAt || 0);
+        const prevTime = tile.lastTime;
+        tile.soloSuspended = false;
+        tile.soloSuspendedAt = 0;
+        clearTimeout(tile.soloResumeVerifyTimer);
+        tile.soloResumeVerifyTimer = null;
+        tile.lastProgress = performance.now();
+        if (tile.hls) {
+            const hlsRef = tile.hls;
+            try {
+                if (hlsRef.config?.capLevelToPlayerSize) {
+                    hlsRef.capLevelController?.detectPlayerSize?.();
+                }
+                hlsRef.once(Hls.Events.LEVEL_UPDATED, () => {
+                    if (tile.hls !== hlsRef || tile.soloSuspended) return;
+                    const syncPos = hlsRef.liveSyncPosition;
+                    if (Number.isFinite(syncPos) && syncPos > 0 && Math.abs(tile.video.currentTime - syncPos) > 4) {
+                        try { tile.video.currentTime = syncPos; } catch {}
+                    }
+                });
+                hlsRef.startLoad(-1, true);
+            } catch {}
+        }
+        if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
+            tile.video.play().catch(() => {});
+        }
+        if (suspendedMs > 15000) {
+            tile.soloResumeVerifyTimer = setTimeout(() => {
+                tile.soloResumeVerifyTimer = null;
+                if (!mvState.open || tile.soloSuspended || !mvState.tiles.includes(tile)) return;
+                if ((tile.state === 'live' || tile.streamPrepared) && tile.lastTime === prevTime) {
+                    checkTileRemoteStatus(tile);
+                }
+            }, 2500);
+        }
+    }
+
+    function syncSoloBackgroundStreams() {
+        for (const tile of mvState.tiles) {
+            syncSoloTileStreamState(tile);
+        }
+    }
+
     function destroyTileStream(tile) {
         tile.streamPrepared = false;
+        tile.soloSuspended = false;
+        tile.soloSuspendedAt = 0;
+        clearTimeout(tile.soloResumeVerifyTimer);
+        tile.soloResumeVerifyTimer = null;
         tile.controller?.abort();
         tile.controller = null;
         tile.hls?.destroy();
@@ -7517,19 +7705,21 @@
             applyAudioFilter(tile.video, tile.slug);
 
             if (typeof Hls !== 'undefined' && Hls.isSupported()) {
-                const manyTiles = mvState.tiles.length >= 5;
+                const limits = getMvHlsBufferLimits(mvState.tiles.length);
                 const hls = new Hls({
                     startLevel: -1,
                     capLevelToPlayerSize: true,
-                    maxBufferLength: manyTiles ? 6 : 10,
-                    maxMaxBufferLength: manyTiles ? 12 : 20,
-                    maxBufferSize: manyTiles ? 15 * 1000 * 1000 : 30 * 1000 * 1000,
+                    maxBufferLength: limits.maxBufferLength,
+                    maxMaxBufferLength: limits.maxMaxBufferLength,
+                    maxBufferSize: limits.maxBufferSize,
                     backBufferLength: 0,
+                    liveMaxLatencyDurationCount: 6,
                 });
                 tile.hls = hls;
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
                     if (signal.aborted || tile.hls !== hls) return;
                     tile.streamPrepared = true;
+                    syncSoloTileStreamState(tile);
                     updateTitle();
                 });
                 hls.on(Hls.Events.ERROR, (_, err) => {
@@ -7553,15 +7743,17 @@
                 return;
             }
 
-            await tile.video.play().catch(() => {
-                // Autoplay policy fallback if browser blocks unmuted start
-                if (!tile.video.muted) {
-                    tile.video.muted = true;
-                    if (mvState.audioSlug === tile.slug) mvState.audioSlug = null;
-                    syncMultiViewTilesUi();
-                    return tile.video.play().catch(() => {});
-                }
-            });
+            if (!shouldSuspendTileInSolo(tile) && !tile.soloSuspended) {
+                await tile.video.play().catch(() => {
+                    // Autoplay policy fallback if browser blocks unmuted start
+                    if (!tile.video.muted) {
+                        tile.video.muted = true;
+                        if (mvState.audioSlug === tile.slug) mvState.audioSlug = null;
+                        syncMultiViewTilesUi();
+                        return tile.video.play().catch(() => {});
+                    }
+                });
+            }
         } catch {
             if (!signal.aborted && mvState.open && mvState.tiles.includes(tile)) {
                 scheduleTileBackoffRetry(tile);
@@ -7621,6 +7813,7 @@
         } else {
             mvState.audioSlug = slug;
         }
+        syncSoloBackgroundStreams();
         for (const tile of mvState.tiles) {
             const unmuted = tile.slug === mvState.audioSlug;
             const changed = tile.video.muted !== !unmuted || tile.slug === prevAudioSlug || unmuted;
@@ -7637,32 +7830,66 @@
     }
 
     function clearSoloUiIdle() {
-        clearTimeout(soloIdleTimer);
-        soloIdleTimer = null;
-        mvRoot.removeAttribute('data-solo-idle');
-        hud.removeAttribute('data-solo-idle');
+        if (soloIdleTimer !== null) {
+            clearTimeout(soloIdleTimer);
+            soloIdleTimer = null;
+        }
+        if (soloIdleActive) {
+            soloIdleActive = false;
+            mvRoot.removeAttribute('data-solo-idle');
+            hud.removeAttribute('data-solo-idle');
+        }
     }
 
-    function bumpSoloUiActivity() {
+    function onSoloMouseMove() {
+        bumpSoloUiActivity(true);
+    }
+
+    function syncSoloMouseListener() {
+        const want = Boolean(mvState.open && mvState.layout === 'solo' && mvState.tiles.length >= 2);
+        if (want === soloMouseListenerAttached) return;
+        soloMouseListenerAttached = want;
+        if (want) {
+            mvRoot.addEventListener('mousemove', onSoloMouseMove, { passive: true });
+        } else {
+            mvRoot.removeEventListener('mousemove', onSoloMouseMove);
+        }
+    }
+
+    function bumpSoloUiActivity(fromMouseMove = false) {
         if (!mvState.open || mvState.layout !== 'solo') {
             clearSoloUiIdle();
             return;
         }
-        clearTimeout(soloIdleTimer);
-        mvRoot.removeAttribute('data-solo-idle');
-        hud.removeAttribute('data-solo-idle');
+        const now = performance.now();
+        if (fromMouseMove && !soloIdleActive && soloIdleTimer !== null && now - lastSoloMouseBumpAt < 250) {
+            return;
+        }
+        lastSoloMouseBumpAt = now;
+        if (soloIdleTimer !== null) {
+            clearTimeout(soloIdleTimer);
+            soloIdleTimer = null;
+        }
+        if (soloIdleActive) {
+            soloIdleActive = false;
+            mvRoot.removeAttribute('data-solo-idle');
+            hud.removeAttribute('data-solo-idle');
+        }
         soloIdleTimer = setTimeout(() => {
+            soloIdleTimer = null;
             if (!mvState.open || mvState.layout !== 'solo') return;
             if (!filterPanel.hidden || mvState.drawerOpen) return;
+            soloIdleActive = true;
             mvRoot.setAttribute('data-solo-idle', '');
             hud.setAttribute('data-solo-idle', '');
         }, 2200);
     }
 
     function wakeVisibleTiles() {
+        syncSoloBackgroundStreams();
         const now = performance.now();
         for (const tile of mvState.tiles) {
-            if (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug) continue;
+            if (tile.soloSuspended || (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug)) continue;
             tile.lastProgress = now;
             if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
                 tile.video.play().catch(() => {});
@@ -7928,6 +8155,10 @@
             unavailableReason: null,
             autoReplacing: false,
             streamPrepared: false,
+            soloSuspended: false,
+            soloSuspendedAt: 0,
+            soloResumeVerifyTimer: null,
+            renderedLocale: '',
             statusPollInFlight: false,
             connectStartedAt: performance.now(),
             reconnectAttempts: 0,
@@ -7944,6 +8175,7 @@
             syncVideoAspectRatio(video);
             tile.lastProgress = performance.now();
             setTileStatus(tile, 'live');
+            syncSoloTileStreamState(tile);
         });
         video.addEventListener('timeupdate', () => {
             if (video.currentTime !== tile.lastTime && !video.paused) {
@@ -8042,14 +8274,18 @@
         });
         titleWrap.addEventListener('dragend', () => {
             draggedTileSlug = null;
+            clearTileDropHighlights();
             for (const t of mvState.tiles) {
                 t.el.removeAttribute('data-dragging');
-                t.el.removeAttribute('data-drop');
             }
         });
 
         el.addEventListener('pointerenter', () => {
+            hoveredMvTile = tile;
             updateTileStatsUi(tile);
+        });
+        el.addEventListener('pointerleave', () => {
+            if (hoveredMvTile === tile) hoveredMvTile = null;
         });
         el.addEventListener('click', (event) => {
             if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
@@ -8079,11 +8315,40 @@
         return tile;
     }
 
+    syncMultiViewTileAudioUi = (tile) => {
+        if (!tile) return;
+        const isAudio = tile.slug === mvState.audioSlug;
+        setAttr(tile.el, 'data-unmuted', isAudio);
+        const tileVol = getRoomFilter(tile.slug).vol;
+        const audioOn = isAudio && tileVol > 0;
+        setText(tile.muteBtn, audioOn ? '🔊' : '🔇');
+        setAttr(tile.muteBtn, 'data-on', audioOn);
+        const volStr = String(tileVol);
+        if (document.activeElement !== tile.volSlider && tile.volSlider.value !== volStr) {
+            tile.volSlider.value = volStr;
+        }
+        setAttr(tile.volSlider, 'data-boost', tileVol > 100);
+        setAttr(tile.volSlider, 'title', t('tile.volumeTitle', { vol: tileVol }));
+    };
+
     function syncMultiViewTilesUi() {
         const count = mvState.tiles.length;
         const isSoloLayout = mvState.layout === 'solo' && count >= 2;
+        const locale = activeLocale();
         for (let i = 0; i < count; i += 1) {
             const tile = mvState.tiles[i];
+            const localeChanged = tile.renderedLocale !== locale;
+            if (localeChanged) {
+                tile.renderedLocale = locale;
+                setAttr(tile.gripEl, 'title', t('tile.gripTitle'));
+                setAttr(tile.linkEl, 'title', t('tile.openRoomTitle'));
+                setAttr(tile.prevBtn, 'title', t('tile.prevTitle'));
+                setAttr(tile.nextBtn, 'title', t('tile.nextTitle'));
+                setAttr(tile.muteBtn, 'title', t('tile.muteTitle'));
+                setAttr(tile.focusBtn, 'title', t('tile.focusTitle'));
+                setAttr(tile.reloadBtn, 'title', t('tile.reloadTitle'));
+                setAttr(tile.closeBtn, 'title', t('tile.closeTitle'));
+            }
             const isAudio = tile.slug === mvState.audioSlug;
             const isActive = tile.slug === mvState.activeSlug;
             const isFocused = mvState.layout === 'focus' && tile.slug === mvState.focusedSlug && count >= 2;
@@ -8094,17 +8359,12 @@
             if (tile.el.style.order !== ordStr) tile.el.style.order = ordStr;
             const wantDraggable = !isSoloLayout;
             if (tile.titleWrap.draggable !== wantDraggable) tile.titleWrap.draggable = wantDraggable;
-            setAttr(tile.el, 'data-unmuted', isAudio);
             setAttr(tile.el, 'data-active', isActive);
             setAttr(tile.el, 'data-focused', isFocused);
             setAttr(tile.el, 'data-solo', isSolo);
             setAttr(tile.el, 'data-pinned', tile.pinned);
             setAttr(tile.el, 'data-mv-center-row', isCenterRow);
             setAttr(tile.el, 'data-mv-grid-narrow', isGridNarrow);
-            setAttr(tile.gripEl, 'title', t('tile.gripTitle'));
-            setAttr(tile.linkEl, 'title', t('tile.openRoomTitle'));
-            setAttr(tile.prevBtn, 'title', t('tile.prevTitle'));
-            setAttr(tile.nextBtn, 'title', t('tile.nextTitle'));
             const followState = knownFollowStates.get(tile.slug);
             const isFollowing = followState === true;
             const isFollowBusy = followBusySlugs.has(tile.slug);
@@ -8117,29 +8377,16 @@
                 : (isFollowing
                     ? t('tile.unfollowTitle', { label: tile.label })
                     : t('tile.followTitle', { label: tile.label })));
-            const tileVol = getRoomFilter(tile.slug).vol;
-            const audioOn = isAudio && tileVol > 0;
-            setText(tile.muteBtn, audioOn ? '🔊' : '🔇');
-            setAttr(tile.muteBtn, 'title', t('tile.muteTitle'));
-            setAttr(tile.muteBtn, 'data-on', audioOn);
-            const volStr = String(tileVol);
-            if (document.activeElement !== tile.volSlider && tile.volSlider.value !== volStr) {
-                tile.volSlider.value = volStr;
-            }
-            setAttr(tile.volSlider, 'data-boost', tileVol > 100);
-            setAttr(tile.volSlider, 'title', t('tile.volumeTitle', { vol: tileVol }));
+            syncMultiViewTileAudioUi(tile);
             setAttr(tile.pinBtn, 'data-pinned', tile.pinned);
             setAttr(tile.pinBtn, 'title', tile.pinned ? t('tile.unpinTitle') : t('tile.pinTitle'));
             setAttr(tile.focusBtn, 'data-on', isFocused);
-            setAttr(tile.focusBtn, 'title', t('tile.focusTitle'));
             if (tile.focusBtn.hidden !== (count < 2)) tile.focusBtn.hidden = count < 2;
             setAttr(tile.soloBtn, 'data-on', isSolo);
             setAttr(tile.soloBtn, 'title', isSolo
                 ? t('tile.soloExitTitle')
                 : t('tile.soloEnterTitle'));
             if (tile.soloBtn.hidden !== (count < 2)) tile.soloBtn.hidden = count < 2;
-            setAttr(tile.reloadBtn, 'title', t('tile.reloadTitle'));
-            setAttr(tile.closeBtn, 'title', t('tile.closeTitle'));
             if (tile.soloNav.hidden !== !isSolo) tile.soloNav.hidden = !isSolo;
             if (isSolo) setText(tile.soloPosEl, `${i + 1}/${count}`);
         }
@@ -8540,6 +8787,9 @@
 
         mvDrawer.hidden = !mvState.drawerOpen;
         mvDrawerTitleText.textContent = t('drawer.title', { count, max: MAX_MV_TILES });
+        syncSoloMouseListener();
+        syncMultiViewHlsBufferCaps();
+        syncSoloBackgroundStreams();
         syncMultiViewTilesUi();
         applyFocusStageLayout();
         syncHudButtons();
@@ -8549,19 +8799,21 @@
         updateTitle();
     }
 
-    function addMultiViewTile(slug, label) {
+    function addMultiViewTile(slug, label, { deferSync = false } = {}) {
         const cleanSlug = String(slug || '').trim().toLowerCase();
         if (!isValidRoomSlug(cleanSlug)) return false;
         const safeLabel = isValidRoomSlug(label) ? String(label).trim() : cleanSlug;
         const existing = mvState.tiles.find((t) => t.slug === cleanSlug);
         if (existing) {
             mvState.activeSlug = existing.slug;
-            syncMultiViewTilesUi();
-            syncFilterUi();
+            if (!deferSync) {
+                syncMultiViewTilesUi();
+                syncFilterUi();
+            }
             return false;
         }
         if (mvState.tiles.length >= MAX_MV_TILES) {
-            showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
+            if (!deferSync) showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
             return false;
         }
         const tile = buildTileElement(cleanSlug, safeLabel);
@@ -8569,8 +8821,10 @@
         if (!mvState.activeSlug) mvState.activeSlug = tile.slug;
         if (!mvState.focusedSlug) mvState.focusedSlug = tile.slug;
         mvStage.append(tile.el);
-        syncMultiViewStage();
-        syncFilterUi();
+        if (!deferSync) {
+            syncMultiViewStage();
+            syncFilterUi();
+        }
         connectTileStream(tile);
         scheduleFollowStateCheck([cleanSlug]);
         return true;
@@ -8586,6 +8840,7 @@
         if (dupIdx !== -1 && dupIdx !== idx) return false;
 
         const oldTile = mvState.tiles[idx];
+        if (hoveredMvTile === oldTile) hoveredMvTile = null;
         const hadAudio = mvState.audioSlug === oldTile.slug;
         const hadFocus = mvState.focusedSlug === oldTile.slug;
         abortTileAutoReplace(oldTile);
@@ -8612,6 +8867,7 @@
         if (idx === -1) return;
         const wasSoloed = mvState.layout === 'solo' && mvState.focusedSlug === slug;
         const [removed] = mvState.tiles.splice(idx, 1);
+        if (hoveredMvTile === removed) hoveredMvTile = null;
         abortTileAutoReplace(removed);
         destroyTileStream(removed);
         disposeAudioGraph(removed.video);
@@ -8667,16 +8923,16 @@
 
     function resolveEffectiveRoomStatus(slug, fallbackShow = '', hasPassword = false) {
         const clean = slug?.toLowerCase();
-        const cached = clean ? liveRoomStatuses.get(clean) : null;
-        if (cached && Date.now() - cached.ts < 45000) {
-            return describeRoomStatus(cached.status, hasPassword && cached.status !== 'public');
-        }
         const activeTile = clean ? mvState.tiles.find((t) => t.slug === clean) : null;
         if (activeTile) {
             if (activeTile.state === 'live') return describeRoomStatus('public', false);
             if (activeTile.state === 'private') return describeRoomStatus('private', false);
             if (activeTile.state === 'offline') return describeRoomStatus('offline', false);
             if (activeTile.state === 'locked') return describeRoomStatus('password protected', true);
+        }
+        const cached = clean ? liveRoomStatuses.get(clean) : null;
+        if (cached && Date.now() - cached.ts < 45000) {
+            return describeRoomStatus(cached.status, hasPassword && cached.status !== 'public');
         }
         if (clean && clean === room) {
             const localStatus = iconToStatusString(getRoomStatusIcon());
@@ -8906,14 +9162,15 @@
         statusProbeController = controller;
         const { signal } = controller;
 
+        const activeTileSlugs = new Set(mvState.tiles.map((t) => t.slug));
         const slugsToProbe = [];
         const seen = new Set();
         const maybeQueue = (slug) => {
             const clean = slug?.toLowerCase();
-            if (!clean || seen.has(clean)) return;
+            if (!clean || seen.has(clean) || activeTileSlugs.has(clean)) return;
             seen.add(clean);
             const cached = liveRoomStatuses.get(clean);
-            if (cached && Date.now() - cached.ts < 12000) return;
+            if (cached && Date.now() - cached.ts < 45000) return;
             slugsToProbe.push(clean);
         };
         if (room) maybeQueue(room);
@@ -8921,14 +9178,20 @@
         for (const item of followedRoomsCache.slice(0, 40)) maybeQueue(item.username);
 
         const BATCH_SIZE = 5;
+        let anyChanged = false;
         for (let i = 0; i < slugsToProbe.length; i += BATCH_SIZE) {
             if (signal.aborted || !mvState.open || !mvState.drawerOpen) return;
+            const beforeVer = liveRoomStatusVersion;
             const batch = slugsToProbe.slice(i, i + BATCH_SIZE);
-            await Promise.all(batch.map((slug) => fetchRoomStreamInfo(slug, signal).catch(() => {})));
+            await Promise.all(batch.map((slug) => fetchRoomStreamInfo(slug, signal, FETCH_TIMEOUT_MS, { notifyUi: false }).catch(() => {})));
+            if (liveRoomStatusVersion !== beforeVer && !signal.aborted && mvState.open && mvState.drawerOpen) {
+                anyChanged = true;
+                sortFollowedRoomsInPlace();
+                scheduleMvDrawerRender();
+            }
         }
-        if (!signal.aborted && mvState.open && mvState.drawerOpen) {
-            sortFollowedRoomsInPlace();
-            scheduleMvDrawerRender();
+        if (anyChanged && document.documentElement?.hasAttribute('data-fpv-list')) {
+            scheduleListFilterSync();
         }
     }
 
@@ -8943,7 +9206,12 @@
                 cache: 'no-store',
                 signal: controller.signal,
             }, FETCH_TIMEOUT_MS);
-            if (!resp.ok) return;
+            if (!resp.ok) {
+                if (triggerProbe && !controller.signal.aborted && mvState.open && mvState.drawerOpen) {
+                    probeDrawerRoomStatuses();
+                }
+                return;
+            }
             const data = await resp.json();
             if (controller.signal.aborted || !Array.isArray(data?.rooms)) return;
             lastFollowedFetchAt = performance.now();
@@ -8956,7 +9224,11 @@
                 scheduleMvDrawerRender();
                 if (triggerProbe) probeDrawerRoomStatuses();
             }
-        } catch {}
+        } catch {
+            if (triggerProbe && !controller.signal.aborted && mvState.open && mvState.drawerOpen) {
+                probeDrawerRoomStatuses();
+            }
+        }
     }
 
     async function autoReplaceTileWithFollowed(tile) {
@@ -9059,7 +9331,6 @@
         }
         emitBus('discover-tabs', {});
         fetchFollowedOnlineRooms(true);
-        probeDrawerRoomStatuses();
         scheduleMvDrawerRender();
     }
 
@@ -9074,9 +9345,16 @@
             if (!isValidRoomSlug(slug) || mvState.tiles.some((t) => t.slug === slug) || isAutoReplaceExcluded(slug)) return false;
             return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
         });
+        let added = false;
         for (const item of candidates) {
             if (mvState.tiles.length >= cap) break;
-            addMultiViewTile(item.username.toLowerCase(), item.username);
+            if (addMultiViewTile(item.username.toLowerCase(), item.username, { deferSync: true })) {
+                added = true;
+            }
+        }
+        if (added) {
+            syncMultiViewStage();
+            syncFilterUi();
         }
     }
 
@@ -9093,9 +9371,16 @@
     openTabsAddAllBtn.hidden = true;
     let currentUnaddedOpenTabs = [];
     openTabsAddAllBtn.addEventListener('click', () => {
+        let added = false;
         for (const tab of currentUnaddedOpenTabs) {
             if (mvState.tiles.length >= MAX_MV_TILES) break;
-            addMultiViewTile(tab.slug, tab.label);
+            if (addMultiViewTile(tab.slug, tab.label, { deferSync: true })) {
+                added = true;
+            }
+        }
+        if (added) {
+            syncMultiViewStage();
+            syncFilterUi();
         }
     });
     openTabsHdr.append(openTabsTitleEl, openTabsAddAllBtn);
@@ -9218,7 +9503,7 @@
                 row.addEventListener('dragend', () => {
                     draggedDrawerRoom = null;
                     row.removeAttribute('data-dragging');
-                    for (const t of mvState.tiles) t.el.removeAttribute('data-drop');
+                    clearTileDropHighlights();
                 });
                 row.addEventListener('click', () => {
                     if (mvState.tiles.some((t) => t.slug === rec.slug)) removeMultiViewTile(rec.slug);
@@ -9463,7 +9748,7 @@
             const pinnedSet = new Set(Array.isArray(pinnedSlugs) ? pinnedSlugs.map((s) => String(s || '').toLowerCase()) : []);
             for (const item of seeds) {
                 if (mvState.tiles.length >= MAX_MV_TILES) break;
-                addMultiViewTile(item.slug, item.label);
+                addMultiViewTile(item.slug, item.label, { deferSync: true });
             }
             if (pinnedSet.size > 0) {
                 for (const tile of mvState.tiles) {
@@ -9508,6 +9793,7 @@
 
         mvPushedHistory = false;
         pendingMvHistoryPush = false;
+        hoveredMvTile = null;
         clearSoloUiIdle();
         if (focusLayoutRaf) {
             cancelAnimationFrame(focusLayoutRaf);
@@ -9530,6 +9816,7 @@
         mvState.activeSlug = null;
         mvState.focusedSlug = null;
         mvState.audioSlug = null;
+        syncSoloMouseListener();
         mvRoot.hidden = true;
         setAttr(document.documentElement, 'data-fpv-mv-open', false);
         mvRoot.removeAttribute('data-layout');
@@ -9837,9 +10124,8 @@
         if (mvState.layout === 'solo') bumpSoloUiActivity();
     });
     mvCloseBtn.addEventListener('click', () => closeMultiView());
-    mvRoot.addEventListener('mousemove', bumpSoloUiActivity, { passive: true });
-    mvRoot.addEventListener('pointerdown', bumpSoloUiActivity, { passive: true });
-    hud.addEventListener('mouseenter', bumpSoloUiActivity);
+    mvRoot.addEventListener('pointerdown', () => bumpSoloUiActivity(false), { passive: true });
+    hud.addEventListener('mouseenter', () => bumpSoloUiActivity(false));
 
     function updateTileStatsUi(tile) {
         if (!tile || tile.state !== 'live') return;
@@ -9853,8 +10139,10 @@
 
     // Periodic Multi-View stream health, stall recovery & private-show auto-reconnect
     function checkMultiViewHealth() {
-        announceThisRoomTab(false);
-        if (!mvState.open) return;
+        if (!mvState.open) {
+            announceThisRoomTab(false);
+            return;
+        }
         publishHostState({ heartbeat: true });
         const now = performance.now();
         if (mvState.drawerOpen && !document.hidden && now - lastDrawerRefreshAt >= 20000) {
@@ -9862,10 +10150,10 @@
         }
         const soloVisible = mvState.layout === 'solo' && !mvRoot.hasAttribute('data-solo-idle');
         for (const tile of [...mvState.tiles]) {
-            const hiddenBySolo = mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug;
+            const hiddenBySolo = tile.soloSuspended || (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug);
             if (tile.state === 'live') {
                 if (!document.hidden && !hiddenBySolo) {
-                    if (tile.el.matches(':hover') || (soloVisible && tile.slug === mvState.focusedSlug)) {
+                    if (hoveredMvTile === tile || (soloVisible && tile.slug === mvState.focusedSlug)) {
                         updateTileStatsUi(tile);
                     }
                     if (now - tile.lastProgress > MV_STALL_MS && now - tile.lastPollAt > 5000) {
@@ -10048,8 +10336,12 @@
         return -1;
     }
 
+    let lastSelectedQualityRef = null;
+
     function enforceHighestQuality() {
         if (!room) return;
+        const prevBest = lastSelectedQualityRef?.deref?.();
+        if (prevBest && prevBest.isConnected && prevBest.classList.contains('vjs-selected')) return;
         const player = document.querySelector('#chat-player');
         if (!player) return;
         let bestItem = null;
@@ -10062,10 +10354,13 @@
                 bestItem = item;
             }
         }
-        if (bestItem && !bestItem.classList.contains('vjs-selected') && !clickedQualityItems.has(bestItem)) {
-            clickedQualityItems.add(bestItem);
-            log('selecting highest quality:', (bestItem.querySelector('.vjs-menu-item-text') || bestItem).textContent.trim());
-            bestItem.click();
+        if (bestItem) {
+            if (typeof WeakRef === 'function') lastSelectedQualityRef = new WeakRef(bestItem);
+            if (!bestItem.classList.contains('vjs-selected') && !clickedQualityItems.has(bestItem)) {
+                clickedQualityItems.add(bestItem);
+                log('selecting highest quality:', (bestItem.querySelector('.vjs-menu-item-text') || bestItem).textContent.trim());
+                bestItem.click();
+            }
         }
     }
 
@@ -10285,7 +10580,7 @@
     }
 
     function getTileStatusIcon(tile) {
-        if (tile.state === 'live' || (document.hidden && tile.streamPrepared && tile.state === 'connecting')) return '🟢';
+        if (tile.state === 'live' || ((document.hidden || tile.soloSuspended) && tile.streamPrepared && tile.state === 'connecting')) return '🟢';
         if (tile.state === 'private' || tile.state === 'locked') return '🔒';
         if (tile.state === 'offline' || tile.state === 'error') return '🔴';
         return '🟡';
@@ -10502,63 +10797,75 @@
     function enforceLayout(opts = {}) {
         if (!shown) return;
         const filter = getRoomFilter(room);
-        if (document.fullscreenElement === shown.video) {
+        const isFs = document.fullscreenElement === shown.video;
+        if (isFs) {
+            shown.layoutKey = '';
             applyVideoFilter(shown.video, room, { ...opts, applyTransform: true, centerTranslate: false });
             return;
         }
-        const hasDims = shown.video.videoWidth > 0 && shown.video.videoHeight > 0;
-        const ar = hasDims ? shown.video.videoWidth / shown.video.videoHeight : 0;
-        const isRot90 = filter.rot === 90 || filter.rot === 270;
-        const isCover = filter.fit === 'cover';
-        applyStyle(shown.container, CONTAINER_STYLE);
+        const vw = shown.video.videoWidth;
+        const vh = shown.video.videoHeight;
+        const nextLayoutKey = `${room}|${vw}x${vh}|${filter.b},${filter.c},${filter.s},${filter.z},${filter.fit},${filter.flip ? 1 : 0},${filter.rot}`;
+        const stylesIntact = shown.container.style.position === 'fixed' && shown.video.style.position === 'absolute';
+        if (shown.layoutKey !== nextLayoutKey || !stylesIntact) {
+            shown.layoutKey = nextLayoutKey;
+            const hasDims = vw > 0 && vh > 0;
+            const ar = hasDims ? vw / vh : 0;
+            const isRot90 = filter.rot === 90 || filter.rot === 270;
+            const isCover = filter.fit === 'cover';
+            applyStyle(shown.container, CONTAINER_STYLE);
 
-        let layoutStyles;
-        if (isRot90 && hasDims) {
-            const fn = isCover ? 'max' : 'min';
-            layoutStyles = {
-                ...VIDEO_STYLE,
-                top: '50%',
-                left: '50%',
-                right: 'auto',
-                bottom: 'auto',
-                'margin-top': '0',
-                'margin-right': '0',
-                'margin-bottom': '0',
-                'margin-left': '0',
-                width: `${fn}(100vh, calc(100vw * ${ar}))`,
-                height: `${fn}(100vw, calc(100vh / ${ar}))`,
-                'object-fit': 'contain',
-                transform: formatTransformCss(filter, true),
-            };
-        } else if (isCover) {
-            layoutStyles = {
-                ...VIDEO_STYLE,
-                top: '0',
-                left: '0',
-                right: '0',
-                bottom: '0',
-                width: '100vw',
-                height: '100vh',
-                'object-fit': 'cover',
-                transform: formatTransformCss(filter, false),
-            };
-        } else {
-            layoutStyles = {
-                ...VIDEO_STYLE,
-                top: '0',
-                left: '0',
-                right: '0',
-                bottom: '0',
-                ...(hasDims ? {
-                    width: `min(100vw, calc(100vh * ${ar}))`,
-                    height: `min(100vh, calc(100vw / ${ar}))`,
-                } : {}),
-                'object-fit': 'contain',
-                transform: formatTransformCss(filter, false),
-            };
+            let layoutStyles;
+            if (isRot90 && hasDims) {
+                const fn = isCover ? 'max' : 'min';
+                layoutStyles = {
+                    ...VIDEO_STYLE,
+                    top: '50%',
+                    left: '50%',
+                    right: 'auto',
+                    bottom: 'auto',
+                    'margin-top': '0',
+                    'margin-right': '0',
+                    'margin-bottom': '0',
+                    'margin-left': '0',
+                    width: `${fn}(100vh, calc(100vw * ${ar}))`,
+                    height: `${fn}(100vw, calc(100vh / ${ar}))`,
+                    'object-fit': 'contain',
+                    transform: formatTransformCss(filter, true),
+                };
+            } else if (isCover) {
+                layoutStyles = {
+                    ...VIDEO_STYLE,
+                    top: '0',
+                    left: '0',
+                    right: '0',
+                    bottom: '0',
+                    width: '100vw',
+                    height: '100vh',
+                    'object-fit': 'cover',
+                    transform: formatTransformCss(filter, false),
+                };
+            } else {
+                layoutStyles = {
+                    ...VIDEO_STYLE,
+                    top: '0',
+                    left: '0',
+                    right: '0',
+                    bottom: '0',
+                    ...(hasDims ? {
+                        width: `min(100vw, calc(100vh * ${ar}))`,
+                        height: `min(100vh, calc(100vw / ${ar}))`,
+                    } : {}),
+                    'object-fit': 'contain',
+                    transform: formatTransformCss(filter, false),
+                };
+            }
+            applyStyle(shown.video, layoutStyles);
+            applyVideoFilter(shown.video, room, { ...opts, applyTransform: false });
+        } else if (opts.fromUserGesture || opts.audioOnly || shown.audioKey !== `${room}|${filter.am}|${filter.comp ? 1 : 0}|${filter.vol}`) {
+            applyAudioFilter(shown.video, room, opts);
         }
-        applyStyle(shown.video, layoutStyles);
-        applyVideoFilter(shown.video, room, { ...opts, applyTransform: false });
+        shown.audioKey = `${room}|${filter.am}|${filter.comp ? 1 : 0}|${filter.vol}`;
     }
 
     let observedContainer = null;
@@ -10674,6 +10981,19 @@
     function onProgress({ target: video }) {
         // The event also fires when a player is reset; only advancing frames count.
         if (video.classList.contains('fpv-preview') || video.classList.contains('fpv-mv-video') || mvState.open) return;
+        if (live?.video === video && room && room === effectiveRoom()) {
+            if (!video.paused && !video.ended && !video.seeking
+                && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+                const now = performance.now();
+                if (recordVideoProgress(video, now).advanced) {
+                    live.lastProgress = now;
+                    live.hiddenSince = null;
+                    live.stoppedSince = null;
+                    stalledInRoom = false;
+                }
+                return;
+            }
+        }
         update();
         if (video.paused || video.ended || video.seeking
             || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return;
@@ -10886,6 +11206,7 @@
         wakingUntil = now + TAB_WAKE_GRACE_MS;
         if (mvState.open) {
             for (const tile of mvState.tiles) {
+                if (tile.soloSuspended) continue;
                 tile.lastProgress = now;
                 if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
                     tile.video.play().catch(() => {});
@@ -10893,6 +11214,9 @@
             }
             updateTitle();
             return;
+        }
+        if (document.documentElement?.hasAttribute('data-fpv-list')) {
+            updateList();
         }
         update();
         if (live) {
@@ -10915,14 +11239,17 @@
     function checkPage() {
         if (isUpdatingMvUrl) return;
         tryBootMultiViewFromUrl();
-        if (!mvState.open) {
-            updateList();
-            update();
-            enforceHighestQuality();
-            updateSingleRoomStatsOsd();
-        } else {
-            updateList();
+        if (mvState.open) {
+            checkMultiViewHealth();
+            return;
         }
+        if (document.hidden && !room && document.documentElement?.hasAttribute('data-fpv-list')) {
+            return;
+        }
+        updateList();
+        update();
+        enforceHighestQuality();
+        updateSingleRoomStatsOsd();
         checkMultiViewHealth();
     }
     window.addEventListener('popstate', (event) => {
