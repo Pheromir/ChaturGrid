@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.5.1
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.6.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -183,6 +183,12 @@
             // Room Card Floating Button & Queue Bar
             'card.badgeLive': '⊞ Live {index}',
             'card.badgeQueued': '⊞ {index}',
+            'card.livePrivate': '🔒 Private',
+            'card.liveHidden': '🔒 Hidden / Ticket',
+            'card.liveGroup': '🔒 Group',
+            'card.livePassword': '🔒 Password',
+            'card.liveAway': '🟡 Away',
+            'card.liveOffline': '🔴 Offline',
             'card.inRemote': '✓ Multi-View',
             'card.sendRemote': '↗ Multi-View',
             'card.removeRemoteTitle': 'Remove from open Multi-View tab',
@@ -446,6 +452,12 @@
             // Room Card Floating Button & Queue Bar
             'card.badgeLive': '⊞ Live {index}',
             'card.badgeQueued': '⊞ {index}',
+            'card.livePrivate': '🔒 Privat',
+            'card.liveHidden': '🔒 Ticket / Hidden',
+            'card.liveGroup': '🔒 Gruppe',
+            'card.livePassword': '🔒 Passwort',
+            'card.liveAway': '🟡 Abwesend',
+            'card.liveOffline': '🔴 Offline',
             'card.inRemote': '✓ Multi-View',
             'card.sendRemote': '↗ Multi-View',
             'card.removeRemoteTitle': 'Aus offenem Multi-View-Tab entfernen',
@@ -1940,6 +1952,29 @@
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
             pointer-events: none;
         }
+        .RoomCardThumbnail[data-fpv-live-label]::before {
+            content: attr(data-fpv-live-label);
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            z-index: 6;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(196, 22, 34, 0.93);
+            color: #fff;
+            font: 700 11px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+        }
+        .RoomCardThumbnail[data-fpv-mv-badge][data-fpv-live-label]::before {
+            top: 28px;
+        }
+        .RoomCardThumbnail[data-fpv-live-status="away"]::before {
+            background: rgba(176, 114, 12, 0.93);
+        }
+        .RoomCardThumbnail[data-fpv-live-status="offline"]::before {
+            background: rgba(58, 66, 78, 0.93);
+        }
         #fpv-card-mv-float {
             all: initial;
             position: fixed;
@@ -2692,7 +2727,35 @@
     }
 
     const liveRoomStatuses = new Map(); // slug -> { status, ts }
+    const LIVE_STATUS_CARD_TTL_MS = 180000;
+    const MAX_LIVE_STATUS_ENTRIES = 500;
+    let liveRoomStatusVersion = 0;
     let onLiveRoomStatusChanged = null;
+    let broadcastLiveRoomStatus = null;
+
+    function recordLiveRoomStatus(roomSlug, rawStatus, { broadcast = true } = {}) {
+        const cleanSlug = String(roomSlug || '').trim().toLowerCase();
+        const status = String(rawStatus || '').trim().toLowerCase();
+        if (!isValidRoomSlug(cleanSlug) || !status) return;
+        const now = Date.now();
+        const prevEntry = liveRoomStatuses.get(cleanSlug);
+        const prev = prevEntry?.status;
+        const wasExpired = Boolean(prevEntry && now - prevEntry.ts >= LIVE_STATUS_CARD_TTL_MS);
+        liveRoomStatuses.set(cleanSlug, { status, ts: now });
+        if (liveRoomStatuses.size > MAX_LIVE_STATUS_ENTRIES) {
+            const oldestKey = liveRoomStatuses.keys().next().value;
+            if (oldestKey) liveRoomStatuses.delete(oldestKey);
+        }
+        if (prev !== status || wasExpired) {
+            liveRoomStatusVersion += 1;
+            if (typeof onLiveRoomStatusChanged === 'function') {
+                onLiveRoomStatusChanged(cleanSlug, status);
+            }
+            if (broadcast && typeof broadcastLiveRoomStatus === 'function') {
+                broadcastLiveRoomStatus(cleanSlug, status);
+            }
+        }
+    }
 
     function getCsrfToken() {
         return document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
@@ -2714,11 +2777,7 @@
         const data = await response.json();
         const liveStatus = String(data?.room_status || '').toLowerCase();
         if (cleanSlug && liveStatus) {
-            const prev = liveRoomStatuses.get(cleanSlug)?.status;
-            liveRoomStatuses.set(cleanSlug, { status: liveStatus, ts: Date.now() });
-            if (prev !== liveStatus && typeof onLiveRoomStatusChanged === 'function') {
-                onLiveRoomStatusChanged(cleanSlug, liveStatus);
-            }
+            recordLiveRoomStatus(cleanSlug, liveStatus, { broadcast: true });
         }
         return data;
     }
@@ -3234,23 +3293,24 @@
     const PRIVATE_SORT_SELECTOR = '.thumbnail_label_c_private_show, .privateSpyBadge.spyTokens, .RoomCardLabelPill--private:not([href*="private_price"]), .RoomCardLabelPill--spy';
     let listFilterLastSig = '';
     let mvCardBadgeSig = '';
-    let cachedStateUrl = '';
-    let cachedStateCount = -1;
+    let cachedStateRoomsRef = null;
+    let cachedStateVersion = 0;
     let cachedStateBySlug = new Map();
 
-    function getCachedStateBySlug(cardCount) {
-        const href = location.href;
-        if (href === cachedStateUrl && cardCount === cachedStateCount && cachedStateBySlug.size > 0) {
+    function getCachedStateBySlug() {
+        const stateRooms = Array.isArray(history.state?.rmlstResult?.rooms) ? history.state.rmlstResult.rooms : null;
+        if (stateRooms === cachedStateRoomsRef) {
             return cachedStateBySlug;
         }
         const map = new Map();
-        const stateRooms = Array.isArray(history.state?.rmlstResult?.rooms) ? history.state.rmlstResult.rooms : [];
-        for (const r of stateRooms) {
-            const s = String(r?.username || '').toLowerCase();
-            if (s) map.set(s, r);
+        if (stateRooms) {
+            for (const r of stateRooms) {
+                const s = String(r?.username || '').toLowerCase();
+                if (s) map.set(s, r);
+            }
         }
-        cachedStateUrl = href;
-        cachedStateCount = cardCount;
+        cachedStateRoomsRef = stateRooms;
+        cachedStateVersion += 1;
         cachedStateBySlug = map;
         return map;
     }
@@ -3262,9 +3322,43 @@
         setAttr(root, 'data-fpv-filters-active', anyActive);
     }
 
+    function resolveCardLiveStatusBadge(slug, stateRoom) {
+        let status = '';
+        let fromLive = false;
+        const cached = slug ? liveRoomStatuses.get(slug) : null;
+        if (cached && Date.now() - cached.ts < LIVE_STATUS_CARD_TTL_MS) {
+            status = cached.status;
+            fromLive = true;
+        } else if (stateRoom) {
+            if (stateRoom.has_password === true) status = 'password';
+            else status = String(stateRoom.current_show || '').trim().toLowerCase();
+        }
+        if (!status || status === 'public') return null;
+        if (status === 'private') {
+            return { kind: 'private', label: t('card.livePrivate'), isPrivateLike: true, fromLive };
+        }
+        if (status === 'hidden') {
+            return { kind: 'hidden', label: t('card.liveHidden'), isPrivateLike: true, fromLive };
+        }
+        if (status === 'group') {
+            return { kind: 'group', label: t('card.liveGroup'), isPrivateLike: true, fromLive };
+        }
+        if (status === 'password' || status === 'password protected') {
+            return { kind: 'password', label: t('card.livePassword'), isPrivateLike: true, fromLive };
+        }
+        if (status === 'away') {
+            return { kind: 'away', label: t('card.liveAway'), isPrivateLike: false, fromLive };
+        }
+        if (status === 'offline') {
+            return { kind: 'offline', label: t('card.liveOffline'), isPrivateLike: false, fromLive };
+        }
+        return null;
+    }
+
     function syncListFilterUis({ skipInputSync = false, force = false } = {}) {
         const isFollowedPage = FOLLOWED_ONLINE_PATH.test(location.pathname);
         const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
+        const stateBySlug = getCachedStateBySlug();
         const firstSlug = cards[0]?.querySelector('.RoomCardThumbnail[data-room]')?.dataset.room || '';
         const lastSlug = cards.length > 1
             ? (cards[cards.length - 1]?.querySelector('.RoomCardThumbnail[data-room]')?.dataset.room || '')
@@ -3283,11 +3377,12 @@
             filterHideInMv ? 1 : 0,
             followedRoomsCache.length,
             mvCardBadgeSig,
+            cachedStateVersion,
+            liveRoomStatusVersion,
         ].join('|');
         if (!force && filterSig === listFilterLastSig) return;
         listFilterLastSig = filterSig;
 
-        const stateBySlug = getCachedStateBySlug(cards.length);
         const followedCacheSet = new Set(
             followedRoomsCache.map((r) => String(r?.username || '').toLowerCase()).filter(Boolean)
         );
@@ -3322,16 +3417,36 @@
             const stateRoom = slug ? stateBySlug.get(slug) : null;
 
             let hiddenByBadge = false;
+            let hasCbPrivateBadge = false;
             for (const badge of ROOM_STATUS_BADGES) {
                 if (card.querySelector(badge.selector)) {
                     badgeCounts[badge.id] += 1;
+                    if (badge.id === 'private') hasCbPrivateBadge = true;
                     if (hiddenRoomBadges.has(badge.id)) hiddenByBadge = true;
                 }
+            }
+
+            // Passive live-status & rmlstResult badge enrichment (0 extra requests)
+            const liveBadge = resolveCardLiveStatusBadge(slug, stateRoom);
+            if (thumb) {
+                const hasCbOfflineBadge = liveBadge?.kind === 'offline'
+                    && Boolean(card.querySelector('.thumbnail_label_c_offline, .RoomCardLabelPill--offline'));
+                const showPassivePill = Boolean(
+                    liveBadge
+                    && !(hasCbPrivateBadge && liveBadge.kind === 'private')
+                    && !hasCbOfflineBadge
+                );
+                setAttr(thumb, 'data-fpv-live-status', showPassivePill ? liveBadge.kind : null);
+                setAttr(thumb, 'data-fpv-live-label', showPassivePill ? liveBadge.label : null);
+            }
+            if (liveBadge?.isPrivateLike && !hasCbPrivateBadge) {
+                badgeCounts.private += 1;
+                if (hiddenRoomBadges.has('private')) hiddenByBadge = true;
             }
             if (hiddenByBadge) badgeHiddenTotal += 1;
 
             if (isFollowedPage) {
-                setAttr(card, 'data-fpv-private-sort', Boolean(card.querySelector(PRIVATE_SORT_SELECTOR)));
+                setAttr(card, 'data-fpv-private-sort', Boolean(hasCbPrivateBadge || liveBadge));
             } else if (card.hasAttribute('data-fpv-private-sort')) {
                 card.removeAttribute('data-fpv-private-sort');
             }
@@ -5600,11 +5715,32 @@
         }
     }
 
+    broadcastLiveRoomStatus = (slug, status) => {
+        if (!mvChannel) return;
+        try {
+            mvChannel.postMessage({
+                type: 'room-live-status',
+                sender: TAB_ID,
+                id: `${TAB_ID}:ls:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+                slug,
+                status,
+            });
+        } catch {}
+    };
+
     function handleBusMessage(msg) {
         if (!msg || typeof msg !== 'object' || !msg.id || msg.sender === TAB_ID) return;
         if (seenBusIds.has(msg.id)) return;
         seenBusIds.add(msg.id);
+        if (seenBusIds.size > 160) {
+            const oldestId = seenBusIds.values().next().value;
+            seenBusIds.delete(oldestId);
+        }
 
+        if (msg.type === 'room-live-status' && isValidRoomSlug(msg.slug) && typeof msg.status === 'string') {
+            recordLiveRoomStatus(msg.slug, msg.status, { broadcast: false });
+            return;
+        }
         if (msg.type === 'discover-tabs') {
             if (room) announceThisRoomTab(true);
             return;
@@ -5616,6 +5752,8 @@
                 icon: msg.icon || '🟢',
                 ts: Date.now(),
             });
+            const mappedStatus = iconToStatusString(msg.icon);
+            if (mappedStatus) recordLiveRoomStatus(msg.slug, mappedStatus, { broadcast: false });
             if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
             return;
         }
@@ -7175,6 +7313,9 @@
         if (mvState.open && mvState.drawerOpen) {
             sortFollowedRoomsInPlace();
             scheduleMvDrawerRender();
+        }
+        if (document.documentElement?.hasAttribute('data-fpv-list')) {
+            scheduleListFilterSync();
         }
     };
 
