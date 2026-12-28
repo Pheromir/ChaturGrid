@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.8.1
+// @version      1.8.2
 // @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -2532,8 +2532,7 @@
             opacity: 0;
             transition: opacity 0.16s ease;
         }
-        .fpv-mv-tile:hover .fpv-mv-bar,
-        .fpv-mv-tile .fpv-mv-bar:focus-within {
+        .fpv-mv-tile:hover .fpv-mv-bar {
             opacity: 1;
         }
         .fpv-mv-title-wrap {
@@ -7421,6 +7420,7 @@
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
         actions.draggable = false;
+        actions.addEventListener('mousedown', (event) => event.preventDefault());
 
         const followBtn = document.createElement('button');
         followBtn.className = 'fpv-mv-tbtn fpv-mv-follow-btn';
