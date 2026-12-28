@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.11.1
+// @version      1.11.2
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -1424,18 +1424,16 @@
         #fpv-hud[data-mv-open] {
             top: 4px;
             right: 8px;
+            transition: none;
         }
         #fpv-hud[data-mv-open][data-hud-hidden] {
             padding: 4px 6px;
             border-radius: 10px;
-            background: rgba(10, 14, 20, 0.88);
+            background: rgba(10, 14, 20, 0.95);
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-            backdrop-filter: blur(8px);
         }
         #fpv-hud[data-mv-open][data-hud-hidden]:not([data-hud-peek]):not([data-open]):not(:hover) {
-            transform: translateY(calc(-100% - 14px));
-            opacity: 0;
-            pointer-events: none;
+            display: none;
         }
         #fpv-hud-reveal {
             position: fixed;
@@ -1459,7 +1457,6 @@
             border-radius: 3px;
             background: rgba(255, 255, 255, 0.26);
             box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
-            transition: background-color 0.16s ease, width 0.16s ease, opacity 0.16s ease;
         }
         #fpv-hud-reveal:hover::after {
             width: 72px;
@@ -1480,8 +1477,7 @@
             padding: 0 8px;
             border: 1px solid rgba(255, 255, 255, 0.24);
             border-radius: 999px;
-            background: rgba(16, 20, 26, 0.82);
-            backdrop-filter: blur(8px);
+            background: rgba(16, 20, 26, 0.92);
             color: #f3f6fa;
             font: 500 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
             display: inline-flex;
@@ -1491,7 +1487,6 @@
             cursor: pointer;
             user-select: none;
             white-space: nowrap;
-            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
         }
         #full-page-video-toggle {
             width: 32px;
@@ -1559,8 +1554,7 @@
             padding: 0 10px 0 4px;
             border: 1px solid rgba(255, 255, 255, 0.24);
             border-radius: 999px;
-            background: rgba(16, 20, 26, 0.84);
-            backdrop-filter: blur(8px);
+            background: rgba(16, 20, 26, 0.92);
             color: #e9eff7;
             box-sizing: border-box;
         }
@@ -1617,8 +1611,7 @@
             padding: 12px 14px;
             border-radius: 12px;
             border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(14, 18, 24, 0.94);
-            backdrop-filter: blur(12px);
+            background: rgba(14, 18, 24, 0.96);
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
             color: #eef2f7;
             font: 500 12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -2036,21 +2029,17 @@
             padding: 6px 9px;
             border-radius: 7px;
             border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(10, 14, 20, 0.95);
-            backdrop-filter: blur(8px);
+            background: rgba(10, 14, 20, 0.96);
             box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
             color: #e6eef7;
             font: 500 11px/1.4 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
             font-variant-numeric: tabular-nums;
             white-space: normal;
             pointer-events: none;
-            opacity: 0;
-            visibility: hidden;
-            transition: opacity 0.12s ease;
+            display: none;
         }
         .fpv-mv-stats:hover .fpv-mv-stats-tip {
-            opacity: 1;
-            visibility: visible;
+            display: block;
         }
         #fpv-stats-osd {
             position: fixed;
@@ -2060,8 +2049,7 @@
             padding: 8px 11px;
             border-radius: 9px;
             border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(10, 14, 20, 0.86);
-            backdrop-filter: blur(8px);
+            background: rgba(10, 14, 20, 0.94);
             color: #e6eef7;
             font: 500 11px/1.45 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
             font-variant-numeric: tabular-nums;
@@ -2354,13 +2342,11 @@
             padding: 8px 14px;
             border-radius: 999px;
             border: 1px solid rgba(122, 212, 255, 0.45);
-            background: rgba(12, 18, 26, 0.94);
-            backdrop-filter: blur(10px);
+            background: rgba(12, 18, 26, 0.96);
             color: #f2f7fc;
             font: 600 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
             pointer-events: none;
-            transition: opacity 0.2s ease;
         }
         #fpv-toast[hidden] {
             display: none !important;
@@ -2587,6 +2573,7 @@
             align-items: center;
             justify-content: center;
             container-type: size;
+            contain: style paint;
             width: 100%;
             height: 100%;
             min-width: 0;
@@ -2662,10 +2649,11 @@
             padding: 7px 9px;
             background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 100%);
             opacity: 0;
-            transition: opacity 0.16s ease;
+            pointer-events: none;
         }
         .fpv-mv-tile:hover .fpv-mv-bar {
             opacity: 1;
+            pointer-events: auto;
         }
         .fpv-mv-title-wrap {
             display: flex;
@@ -5978,55 +5966,57 @@
         const target = getFilterTarget();
         const current = target ? getRoomFilter(target.slug) : { b: 100, c: 100, s: 100, am: 'stereo', comp: false };
         const active = Boolean(target && !isDefaultFilter(current));
-        filterBtn.toggleAttribute('data-active', active);
-        filterBtn.hidden = !target;
+        setAttr(filterBtn, 'data-active', active);
+        if (filterBtn.hidden !== !target) filterBtn.hidden = !target;
         if (!target && !filterPanel.hidden) {
             filterPanel.hidden = true;
         }
-        if (target) {
+        if (target && !filterPanel.hidden) {
             ensureRoomUid(target.slug);
             const uid = getKnownRoomUid(target.slug);
-            filterTitle.textContent = t('filter.title', { label: target.label });
-            filterTitle.title = uid
+            setText(filterTitle, t('filter.title', { label: target.label }));
+            setAttr(filterTitle, 'title', uid
                 ? t('filter.uidResolved', { uid })
-                : t('filter.uidPending');
-            filterReset.textContent = t('filter.reset');
+                : t('filter.uidPending'));
+            setText(filterReset, t('filter.reset'));
             for (const key of ['b', 'c', 's', 'z']) {
                 const ctrl = filterControlsMap[key];
-                ctrl.lbl.textContent = t(ctrl.labelKey);
-                ctrl.lbl.title = t('filter.dblClickReset');
-                ctrl.val.title = t('filter.dblClickReset');
-                ctrl.input.value = String(current[key]);
-                ctrl.val.textContent = `${current[key]}%`;
+                setText(ctrl.lbl, t(ctrl.labelKey));
+                setAttr(ctrl.lbl, 'title', t('filter.dblClickReset'));
+                setAttr(ctrl.val, 'title', t('filter.dblClickReset'));
+                const strVal = String(current[key]);
+                if (ctrl.input.value !== strVal) ctrl.input.value = strVal;
+                setText(ctrl.val, `${current[key]}%`);
             }
-            fillBtn.textContent = t('filter.transform.fill');
-            fillBtn.title = t('filter.transform.fillTitle');
-            fillBtn.toggleAttribute('data-active', current.fit === 'cover');
-            flipBtn.textContent = t('filter.transform.flip');
-            flipBtn.title = t('filter.transform.flipTitle');
-            flipBtn.toggleAttribute('data-active', current.flip);
-            rotateBtn.textContent = current.rot
+            setText(fillBtn, t('filter.transform.fill'));
+            setAttr(fillBtn, 'title', t('filter.transform.fillTitle'));
+            setAttr(fillBtn, 'data-active', current.fit === 'cover');
+            setText(flipBtn, t('filter.transform.flip'));
+            setAttr(flipBtn, 'title', t('filter.transform.flipTitle'));
+            setAttr(flipBtn, 'data-active', current.flip);
+            setText(rotateBtn, current.rot
                 ? t('filter.transform.rotateDeg', { deg: current.rot })
-                : t('filter.transform.rotate');
-            rotateBtn.title = t('filter.transform.rotateTitle');
-            rotateBtn.toggleAttribute('data-active', current.rot !== 0);
+                : t('filter.transform.rotate'));
+            setAttr(rotateBtn, 'title', t('filter.transform.rotateTitle'));
+            setAttr(rotateBtn, 'data-active', current.rot !== 0);
             for (const modeKey of AUDIO_MODES) {
-                audioModeBtns[modeKey].textContent = t(`filter.audio.${modeKey}`);
-                audioModeBtns[modeKey].title = t(`filter.audio.${modeKey}Title`);
-                audioModeBtns[modeKey].toggleAttribute('data-active', current.am === modeKey);
+                setText(audioModeBtns[modeKey], t(`filter.audio.${modeKey}`));
+                setAttr(audioModeBtns[modeKey], 'title', t(`filter.audio.${modeKey}Title`));
+                setAttr(audioModeBtns[modeKey], 'data-active', current.am === modeKey);
             }
-            audioVolLbl.textContent = t('filter.audio.volume');
-            audioVolLbl.title = t('filter.audio.volumeTitle');
-            audioVolInput.value = String(current.vol);
-            audioVolVal.textContent = `${current.vol}%`;
-            audioVolVal.title = t('filter.dblClickReset');
-            audioCompLabel.textContent = t('filter.audio.compLabel');
-            audioCompBtn.title = t('filter.audio.compTitle');
-            audioCompBtn.toggleAttribute('data-on', current.comp);
-            audioCompStateEl.textContent = current.comp ? t('filter.audio.on') : t('filter.audio.off');
+            setText(audioVolLbl, t('filter.audio.volume'));
+            setAttr(audioVolLbl, 'title', t('filter.audio.volumeTitle'));
+            const volStr = String(current.vol);
+            if (audioVolInput.value !== volStr) audioVolInput.value = volStr;
+            setText(audioVolVal, `${current.vol}%`);
+            setAttr(audioVolVal, 'title', t('filter.dblClickReset'));
+            setText(audioCompLabel, t('filter.audio.compLabel'));
+            setAttr(audioCompBtn, 'title', t('filter.audio.compTitle'));
+            setAttr(audioCompBtn, 'data-on', current.comp);
+            setText(audioCompStateEl, current.comp ? t('filter.audio.on') : t('filter.audio.off'));
         }
         if (!settingsBackdrop.hidden) syncSettingsUi();
-        hud.toggleAttribute('data-open', !filterPanel.hidden || !settingsBackdrop.hidden);
+        setAttr(hud, 'data-open', !filterPanel.hidden || !settingsBackdrop.hidden);
         if (typeof syncHudAutoHideState === 'function') syncHudAutoHideState();
     }
 
@@ -7583,6 +7573,7 @@
     }
 
     function setMultiViewAudio(slug, toggleIfSame = false) {
+        const prevAudioSlug = mvState.audioSlug;
         if (toggleIfSame && mvState.audioSlug === slug) {
             mvState.audioSlug = null;
         } else {
@@ -7590,7 +7581,9 @@
         }
         for (const tile of mvState.tiles) {
             const unmuted = tile.slug === mvState.audioSlug;
-            tile.video.muted = !unmuted;
+            const changed = tile.video.muted !== !unmuted || tile.slug === prevAudioSlug || unmuted;
+            if (!changed) continue;
+            if (tile.video.muted !== !unmuted) tile.video.muted = !unmuted;
             applyAudioFilter(tile.video, tile.slug, { fromUserGesture: unmuted });
             if (unmuted) {
                 if (tile.video.paused && tile.state === 'live') {
@@ -8013,6 +8006,9 @@
             }
         });
 
+        el.addEventListener('pointerenter', () => {
+            updateTileStatsUi(tile);
+        });
         el.addEventListener('click', (event) => {
             if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav')) return;
             mvState.activeSlug = tile.slug;
@@ -8052,54 +8048,58 @@
             const isSolo = isSoloLayout && tile.slug === mvState.focusedSlug;
             const isCenterRow = mvState.layout === 'grid' && count === 3 && i === 2;
             const isGridNarrow = mvState.layout === 'grid' && count === 10 && i >= 3 && i <= 6;
-            tile.el.style.order = String(i);
-            tile.titleWrap.draggable = !isSoloLayout;
-            tile.el.toggleAttribute('data-unmuted', isAudio);
-            tile.el.toggleAttribute('data-active', isActive);
-            tile.el.toggleAttribute('data-focused', isFocused);
-            tile.el.toggleAttribute('data-solo', isSolo);
-            tile.el.toggleAttribute('data-pinned', tile.pinned);
-            tile.el.toggleAttribute('data-mv-center-row', isCenterRow);
-            tile.el.toggleAttribute('data-mv-grid-narrow', isGridNarrow);
-            tile.gripEl.title = t('tile.gripTitle');
-            tile.linkEl.title = t('tile.openRoomTitle');
-            tile.prevBtn.title = t('tile.prevTitle');
-            tile.nextBtn.title = t('tile.nextTitle');
+            const ordStr = String(i);
+            if (tile.el.style.order !== ordStr) tile.el.style.order = ordStr;
+            const wantDraggable = !isSoloLayout;
+            if (tile.titleWrap.draggable !== wantDraggable) tile.titleWrap.draggable = wantDraggable;
+            setAttr(tile.el, 'data-unmuted', isAudio);
+            setAttr(tile.el, 'data-active', isActive);
+            setAttr(tile.el, 'data-focused', isFocused);
+            setAttr(tile.el, 'data-solo', isSolo);
+            setAttr(tile.el, 'data-pinned', tile.pinned);
+            setAttr(tile.el, 'data-mv-center-row', isCenterRow);
+            setAttr(tile.el, 'data-mv-grid-narrow', isGridNarrow);
+            setAttr(tile.gripEl, 'title', t('tile.gripTitle'));
+            setAttr(tile.linkEl, 'title', t('tile.openRoomTitle'));
+            setAttr(tile.prevBtn, 'title', t('tile.prevTitle'));
+            setAttr(tile.nextBtn, 'title', t('tile.nextTitle'));
             const followState = knownFollowStates.get(tile.slug);
             const isFollowing = followState === true;
             const isFollowBusy = followBusySlugs.has(tile.slug);
-            tile.followBtn.toggleAttribute('data-following', isFollowing);
-            tile.followBtn.toggleAttribute('data-follow-unknown', followState === undefined);
-            tile.followBtn.toggleAttribute('data-busy', isFollowBusy);
-            tile.followBtn.setAttribute('aria-pressed', String(isFollowing));
-            tile.followBtn.title = followState === undefined
+            setAttr(tile.followBtn, 'data-following', isFollowing);
+            setAttr(tile.followBtn, 'data-follow-unknown', followState === undefined);
+            setAttr(tile.followBtn, 'data-busy', isFollowBusy);
+            setAttr(tile.followBtn, 'aria-pressed', String(isFollowing));
+            setAttr(tile.followBtn, 'title', followState === undefined
                 ? t('tile.followLoadingTitle')
                 : (isFollowing
                     ? t('tile.unfollowTitle', { label: tile.label })
-                    : t('tile.followTitle', { label: tile.label }));
+                    : t('tile.followTitle', { label: tile.label })));
             const tileVol = getRoomFilter(tile.slug).vol;
-            tile.muteBtn.textContent = (isAudio && tileVol > 0) ? '🔊' : '🔇';
-            tile.muteBtn.title = t('tile.muteTitle');
-            tile.muteBtn.toggleAttribute('data-on', isAudio && tileVol > 0);
-            if (document.activeElement !== tile.volSlider && tile.volSlider.value !== String(tileVol)) {
-                tile.volSlider.value = String(tileVol);
+            const audioOn = isAudio && tileVol > 0;
+            setText(tile.muteBtn, audioOn ? '🔊' : '🔇');
+            setAttr(tile.muteBtn, 'title', t('tile.muteTitle'));
+            setAttr(tile.muteBtn, 'data-on', audioOn);
+            const volStr = String(tileVol);
+            if (document.activeElement !== tile.volSlider && tile.volSlider.value !== volStr) {
+                tile.volSlider.value = volStr;
             }
-            tile.volSlider.toggleAttribute('data-boost', tileVol > 100);
-            tile.volSlider.title = t('tile.volumeTitle', { vol: tileVol });
-            tile.pinBtn.toggleAttribute('data-pinned', tile.pinned);
-            tile.pinBtn.title = tile.pinned ? t('tile.unpinTitle') : t('tile.pinTitle');
-            tile.focusBtn.toggleAttribute('data-on', isFocused);
-            tile.focusBtn.title = t('tile.focusTitle');
-            tile.focusBtn.hidden = count < 2;
-            tile.soloBtn.toggleAttribute('data-on', isSolo);
-            tile.soloBtn.title = isSolo
+            setAttr(tile.volSlider, 'data-boost', tileVol > 100);
+            setAttr(tile.volSlider, 'title', t('tile.volumeTitle', { vol: tileVol }));
+            setAttr(tile.pinBtn, 'data-pinned', tile.pinned);
+            setAttr(tile.pinBtn, 'title', tile.pinned ? t('tile.unpinTitle') : t('tile.pinTitle'));
+            setAttr(tile.focusBtn, 'data-on', isFocused);
+            setAttr(tile.focusBtn, 'title', t('tile.focusTitle'));
+            if (tile.focusBtn.hidden !== (count < 2)) tile.focusBtn.hidden = count < 2;
+            setAttr(tile.soloBtn, 'data-on', isSolo);
+            setAttr(tile.soloBtn, 'title', isSolo
                 ? t('tile.soloExitTitle')
-                : t('tile.soloEnterTitle');
-            tile.soloBtn.hidden = count < 2;
-            tile.reloadBtn.title = t('tile.reloadTitle');
-            tile.closeBtn.title = t('tile.closeTitle');
-            tile.soloNav.hidden = !isSolo;
-            if (isSolo) tile.soloPosEl.textContent = `${i + 1}/${count}`;
+                : t('tile.soloEnterTitle'));
+            if (tile.soloBtn.hidden !== (count < 2)) tile.soloBtn.hidden = count < 2;
+            setAttr(tile.reloadBtn, 'title', t('tile.reloadTitle'));
+            setAttr(tile.closeBtn, 'title', t('tile.closeTitle'));
+            if (tile.soloNav.hidden !== !isSolo) tile.soloNav.hidden = !isSolo;
+            if (isSolo) setText(tile.soloPosEl, `${i + 1}/${count}`);
         }
     }
 
@@ -9552,12 +9552,12 @@
             hudPeekOpen = false;
         }
         const peeking = effectiveHidden && (hudPeekOpen || panelOpen);
-        mvRoot.toggleAttribute('data-hud-hidden', effectiveHidden);
-        hud.toggleAttribute('data-hud-hidden', effectiveHidden);
-        hud.toggleAttribute('data-hud-peek', peeking);
-        hudRevealEl.hidden = !effectiveHidden;
-        hudRevealEl.title = t('hud.revealTitle');
-        hudRevealEl.toggleAttribute('data-hud-peek', peeking);
+        setAttr(mvRoot, 'data-hud-hidden', effectiveHidden);
+        setAttr(hud, 'data-hud-hidden', effectiveHidden);
+        setAttr(hud, 'data-hud-peek', peeking);
+        if (hudRevealEl.hidden !== !effectiveHidden) hudRevealEl.hidden = !effectiveHidden;
+        setAttr(hudRevealEl, 'title', t('hud.revealTitle'));
+        setAttr(hudRevealEl, 'data-hud-peek', peeking);
         if (effectiveHidden && !hudRevealEl.isConnected && document.body) {
             document.body.append(hudRevealEl);
         } else if (!effectiveHidden && hudRevealEl.isConnected) {
@@ -9624,96 +9624,104 @@
 
     function syncHudButtons() {
         const mvOpen = mvState.open;
-        hud.toggleAttribute('data-mv-open', mvOpen);
-        const remoteHost = getRemoteHost();
-        const queue = loadPendingQueue();
+        setAttr(hud, 'data-mv-open', mvOpen);
+        const remoteHost = mvOpen ? null : getRemoteHost();
+        const queue = mvOpen ? [] : loadPendingQueue();
 
         // Single-room fullscreen Follow & Volume controls
         const showSingleFull = Boolean(!mvOpen && room && shown);
-        roomFollowBtn.hidden = !showSingleFull;
+        if (roomFollowBtn.hidden !== !showSingleFull) roomFollowBtn.hidden = !showSingleFull;
         if (showSingleFull) {
             if (!knownFollowStates.has(room)) scheduleFollowStateCheck([room]);
             const followState = knownFollowStates.get(room);
             const isFollowing = followState === true;
             const isBusy = followBusySlugs.has(room);
             const label = roomDisplayName || room;
-            roomFollowBtn.toggleAttribute('data-following', isFollowing);
-            roomFollowBtn.toggleAttribute('data-follow-unknown', followState === undefined);
-            roomFollowBtn.toggleAttribute('data-busy', isBusy);
-            roomFollowBtn.setAttribute('aria-pressed', String(isFollowing));
-            roomFollowBtn.title = followState === undefined
+            setAttr(roomFollowBtn, 'data-following', isFollowing);
+            setAttr(roomFollowBtn, 'data-follow-unknown', followState === undefined);
+            setAttr(roomFollowBtn, 'data-busy', isBusy);
+            setAttr(roomFollowBtn, 'aria-pressed', String(isFollowing));
+            setAttr(roomFollowBtn, 'title', followState === undefined
                 ? t('tile.followLoadingTitle')
                 : (isFollowing
                     ? t('tile.unfollowTitle', { label })
-                    : t('tile.followTitle', { label }));
+                    : t('tile.followTitle', { label })));
         }
         syncRoomVolumeUi();
 
         // Single-room buttons (visible in a room when Multi-View is NOT open here)
-        sendMvBtn.hidden = mvOpen || !room;
-        openMvBtn.hidden = mvOpen || !room;
-        if (!mvOpen && room) {
+        const hideSingleBtns = mvOpen || !room;
+        if (sendMvBtn.hidden !== hideSingleBtns) sendMvBtn.hidden = hideSingleBtns;
+        if (openMvBtn.hidden !== hideSingleBtns) openMvBtn.hidden = hideSingleBtns;
+        if (!hideSingleBtns) {
             if (remoteHost) {
                 const alreadyInRemote = Array.isArray(remoteHost.rooms) && remoteHost.rooms.some((r) => r.slug === room);
-                sendMvBtn.textContent = alreadyInRemote ? t('hud.inMv') : t('hud.sendToMv');
-                sendMvBtn.title = alreadyInRemote
+                setText(sendMvBtn, alreadyInRemote ? t('hud.inMv') : t('hud.sendToMv'));
+                setAttr(sendMvBtn, 'title', alreadyInRemote
                     ? t('hud.removeFromRemoteTitle')
-                    : t('hud.sendToRemoteTitle');
-                sendMvBtn.toggleAttribute('data-active', alreadyInRemote);
+                    : t('hud.sendToRemoteTitle'));
+                setAttr(sendMvBtn, 'data-active', alreadyInRemote);
             } else {
                 const inQueue = queue.some((q) => q.slug === room);
-                sendMvBtn.textContent = inQueue ? t('hud.inQueue', { count: queue.length }) : t('hud.addToQueue');
-                sendMvBtn.title = t('hud.queueTitle');
-                sendMvBtn.toggleAttribute('data-active', inQueue);
+                setText(sendMvBtn, inQueue ? t('hud.inQueue', { count: queue.length }) : t('hud.addToQueue'));
+                setAttr(sendMvBtn, 'title', t('hud.queueTitle'));
+                setAttr(sendMvBtn, 'data-active', inQueue);
             }
-            openMvBtn.title = queue.length > 0
+            setAttr(openMvBtn, 'title', queue.length > 0
                 ? t('hud.openMvQueuedTitle', { count: queue.length })
-                : t('hud.openMvTitle');
+                : t('hud.openMvTitle'));
         }
 
         // Multi-View mode buttons
         const tileCount = mvState.tiles.length;
         const isSolo = mvOpen && mvState.layout === 'solo' && tileCount >= 2;
-        hud.toggleAttribute('data-mv-solo', isSolo);
-        mvHudHideBtn.hidden = !mvOpen || tileCount === 0;
-        hudHideIcon.style.display = mvHudAutoHide ? 'none' : '';
-        hudPinIcon.style.display = mvHudAutoHide ? '' : 'none';
-        mvHudHideBtn.toggleAttribute('data-active', mvHudAutoHide);
-        mvHudHideBtn.title = mvHudAutoHide ? t('hud.pinBarTitle') : t('hud.hideBarTitle');
+        setAttr(hud, 'data-mv-solo', isSolo);
+        const hideHudHideBtn = !mvOpen || tileCount === 0;
+        if (mvHudHideBtn.hidden !== hideHudHideBtn) mvHudHideBtn.hidden = hideHudHideBtn;
+        const wantHideIcon = mvHudAutoHide ? 'none' : '';
+        const wantPinIcon = mvHudAutoHide ? '' : 'none';
+        if (hudHideIcon.style.display !== wantHideIcon) hudHideIcon.style.display = wantHideIcon;
+        if (hudPinIcon.style.display !== wantPinIcon) hudPinIcon.style.display = wantPinIcon;
+        setAttr(mvHudHideBtn, 'data-active', mvHudAutoHide);
+        setAttr(mvHudHideBtn, 'title', mvHudAutoHide ? t('hud.pinBarTitle') : t('hud.hideBarTitle'));
         syncHudAutoHideState();
-        mvLayoutBtn.hidden = !mvOpen || tileCount < 2;
+        const hideLayoutBtn = !mvOpen || tileCount < 2;
+        if (mvLayoutBtn.hidden !== hideLayoutBtn) mvLayoutBtn.hidden = hideLayoutBtn;
         const gridLabel = tileCount >= 10
             ? '3+4+3 Grid'
             : (tileCount >= 7 ? '3×3 Grid' : (tileCount >= 5 ? '3×2 Grid' : '2×2 Grid'));
         if (isSolo) {
-            mvLayoutBtn.textContent = t('hud.layoutBackToGrid', { grid: gridLabel });
-            mvLayoutBtn.title = t('hud.layoutBackToGridTitle', { grid: gridLabel });
+            setText(mvLayoutBtn, t('hud.layoutBackToGrid', { grid: gridLabel }));
+            setAttr(mvLayoutBtn, 'title', t('hud.layoutBackToGridTitle', { grid: gridLabel }));
         } else {
-            mvLayoutBtn.textContent = mvState.layout === 'focus'
+            setText(mvLayoutBtn, mvState.layout === 'focus'
                 ? t('hud.layoutFocus', { others: tileCount - 1 })
-                : t('hud.layoutGrid', { grid: gridLabel });
-            mvLayoutBtn.title = t('hud.layoutSwitchTitle', { grid: gridLabel, others: Math.max(1, tileCount - 1) });
+                : t('hud.layoutGrid', { grid: gridLabel }));
+            setAttr(mvLayoutBtn, 'title', t('hud.layoutSwitchTitle', { grid: gridLabel, others: Math.max(1, tileCount - 1) }));
         }
-        mvLayoutBtn.toggleAttribute('data-active', mvState.layout === 'focus' || isSolo);
+        setAttr(mvLayoutBtn, 'data-active', mvState.layout === 'focus' || isSolo);
 
-        mvDrawerBtn.hidden = !mvOpen;
-        mvDrawerBtn.textContent = t('hud.drawerBtn', { count: mvState.tiles.length, max: MAX_MV_TILES });
-        mvDrawerBtn.title = t('hud.drawerBtnTitle');
-        mvDrawerBtn.toggleAttribute('data-active', mvState.drawerOpen);
+        if (mvDrawerBtn.hidden !== !mvOpen) mvDrawerBtn.hidden = !mvOpen;
+        setText(mvDrawerBtn, t('hud.drawerBtn', { count: mvState.tiles.length, max: MAX_MV_TILES }));
+        setAttr(mvDrawerBtn, 'title', t('hud.drawerBtnTitle'));
+        setAttr(mvDrawerBtn, 'data-active', mvState.drawerOpen);
 
-        mvCloseBtn.hidden = !mvOpen;
-        mvCloseBtn.textContent = t('hud.closeMv');
-        mvCloseBtn.title = t('hud.closeMvTitle');
-        filterBtn.title = t('filter.btnTitle');
-        settingsBtn.title = t('hud.settingsTitle');
-        toggle.hidden = !live || mvOpen;
+        if (mvCloseBtn.hidden !== !mvOpen) mvCloseBtn.hidden = !mvOpen;
+        setText(mvCloseBtn, t('hud.closeMv'));
+        setAttr(mvCloseBtn, 'title', t('hud.closeMvTitle'));
+        setAttr(filterBtn, 'title', t('filter.btnTitle'));
+        setAttr(settingsBtn, 'title', t('hud.settingsTitle'));
+        const hideToggle = !live || mvOpen;
+        if (toggle.hidden !== hideToggle) toggle.hidden = hideToggle;
         const isFullPageActive = Boolean(live && enabled && !mvOpen);
-        toggleExpandIcon.style.display = isFullPageActive ? 'none' : '';
-        toggleCollapseIcon.style.display = isFullPageActive ? '' : 'none';
-        toggle.toggleAttribute('data-active', isFullPageActive);
-        toggle.title = isFullPageActive
+        const wantExp = isFullPageActive ? 'none' : '';
+        const wantCol = isFullPageActive ? '' : 'none';
+        if (toggleExpandIcon.style.display !== wantExp) toggleExpandIcon.style.display = wantExp;
+        if (toggleCollapseIcon.style.display !== wantCol) toggleCollapseIcon.style.display = wantCol;
+        setAttr(toggle, 'data-active', isFullPageActive);
+        setAttr(toggle, 'title', isFullPageActive
             ? t('hud.fullPageExitTitle')
-            : t('hud.fullPageEnterTitle');
+            : t('hud.fullPageEnterTitle'));
     }
 
     roomFollowBtn.addEventListener('click', () => {
@@ -9791,6 +9799,16 @@
     mvRoot.addEventListener('pointerdown', bumpSoloUiActivity, { passive: true });
     hud.addEventListener('mouseenter', bumpSoloUiActivity);
 
+    function updateTileStatsUi(tile) {
+        if (!tile || tile.state !== 'live') return;
+        const stats = collectVideoStats(tile.video, tile.hls);
+        if (!stats) return;
+        setText(tile.statsLabel, stats.compactText);
+        setText(tile.statsTip, stats.detailText);
+        setAttr(tile.statsPill, 'data-warn', stats.warn);
+        if (tile.statsPill.hidden) tile.statsPill.hidden = false;
+    }
+
     // Periodic Multi-View stream health, stall recovery & private-show auto-reconnect
     function checkMultiViewHealth() {
         announceThisRoomTab(false);
@@ -9800,16 +9818,13 @@
         if (mvState.drawerOpen && !document.hidden && now - lastDrawerRefreshAt >= 20000) {
             refreshMvSources();
         }
+        const soloVisible = mvState.layout === 'solo' && !mvRoot.hasAttribute('data-solo-idle');
         for (const tile of [...mvState.tiles]) {
             const hiddenBySolo = mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug;
             if (tile.state === 'live') {
                 if (!document.hidden && !hiddenBySolo) {
-                    const stats = collectVideoStats(tile.video, tile.hls);
-                    if (stats) {
-                        if (tile.statsLabel.textContent !== stats.compactText) tile.statsLabel.textContent = stats.compactText;
-                        if (tile.statsTip.textContent !== stats.detailText) tile.statsTip.textContent = stats.detailText;
-                        tile.statsPill.toggleAttribute('data-warn', stats.warn);
-                        tile.statsPill.hidden = false;
+                    if (tile.el.matches(':hover') || (soloVisible && tile.slug === mvState.focusedSlug)) {
+                        updateTileStatsUi(tile);
                     }
                     if (now - tile.lastProgress > MV_STALL_MS && now - tile.lastPollAt > 5000) {
                         checkTileRemoteStatus(tile);
@@ -9818,7 +9833,7 @@
                     verifyBackgroundTileStatus(tile);
                 }
             } else if (tile.state === 'connecting') {
-                tile.statsPill.hidden = true;
+                if (!tile.statsPill.hidden) tile.statsPill.hidden = true;
                 if (document.hidden && tile.streamPrepared && now - tile.lastPollAt >= 20000) {
                     verifyBackgroundTileStatus(tile);
                 } else if (!document.hidden && !hiddenBySolo
@@ -9827,7 +9842,7 @@
                     checkTileRemoteStatus(tile);
                 }
             } else {
-                tile.statsPill.hidden = true;
+                if (!tile.statsPill.hidden) tile.statsPill.hidden = true;
                 const pollInterval = (tile.state === 'private' || tile.state === 'retry')
                     ? PRIVATE_POLL_MS
                     : MV_UNAVAILABLE_POLL_MS;
