@@ -7,7 +7,7 @@ A userscript for Chaturbate that adds distraction-free full-page playback and a 
 ## Key Features
 
 - Full-page video playback in room tabs with automatic highest stream quality, private-show auto-reconnect, Follow/Unfollow & volume controls in the HUD (browser controls hidden)
-- Multi-View split-screen supporting up to 9 streams (2x2, 3x2, 3x3 grid, 1+N focus layout, and temporary Solo full-window view) with direct Follow/Unfollow and per-room volume sliders (0–200%) on tiles and an auto-hiding top bar for a borderless grid
+- Multi-View split-screen supporting up to 9 streams (2x2, 3x2, 3x3 grid, adaptive low-letterbox L-layout 1+N focus mode, and temporary Solo full-window view) with direct Follow/Unfollow and per-room volume sliders (0–200%) on tiles and an auto-hiding top bar for a borderless grid
 - Live URL state persistence for active rooms, pinned tiles, focus/solo layout, and sidebar state across reloads
 - Cross-tab room sending and room card selection without needing to follow a broadcaster
 - Drag-and-drop tile swapping and drag-to-replace directly from the stream list

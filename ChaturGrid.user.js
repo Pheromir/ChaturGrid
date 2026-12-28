@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.9.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.10.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with adaptive low-letterbox L-layout 1+N Focus mode, Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -2467,19 +2467,35 @@
             grid-template-columns: 3fr 1fr;
             grid-template-rows: repeat(4, 1fr);
         }
-        #fpv-mv-stage[data-layout="focus"][data-count="6"],
-        #fpv-mv-stage[data-layout="focus"][data-count="7"] {
-            grid-template-columns: 2.3fr 1fr 1fr;
+        #fpv-mv-stage[data-layout="focus"][data-count="6"] {
+            grid-template-columns: repeat(3, 1fr);
             grid-template-rows: repeat(3, 1fr);
         }
-        #fpv-mv-stage[data-layout="focus"][data-count="8"],
-        #fpv-mv-stage[data-layout="focus"][data-count="9"] {
-            grid-template-columns: 2.5fr 1fr 1fr;
+        #fpv-mv-stage[data-layout="focus"][data-count="7"],
+        #fpv-mv-stage[data-layout="focus"][data-count="8"] {
+            grid-template-columns: repeat(4, 1fr);
             grid-template-rows: repeat(4, 1fr);
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="9"] {
+            grid-template-columns: repeat(5, 1fr);
+            grid-template-rows: repeat(5, 1fr);
         }
         #fpv-mv-stage[data-layout="focus"] > .fpv-mv-tile[data-focused] {
             grid-column: 1;
             grid-row: 1 / -1;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="6"] > .fpv-mv-tile[data-focused] {
+            grid-column: 1 / 3;
+            grid-row: 1 / 3;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="7"] > .fpv-mv-tile[data-focused],
+        #fpv-mv-stage[data-layout="focus"][data-count="8"] > .fpv-mv-tile[data-focused] {
+            grid-column: 1 / 4;
+            grid-row: 1 / 4;
+        }
+        #fpv-mv-stage[data-layout="focus"][data-count="9"] > .fpv-mv-tile[data-focused] {
+            grid-column: 1 / 5;
+            grid-row: 1 / 5;
         }
         #fpv-mv-stage[data-layout="focus"][data-count="2"] > .fpv-mv-tile:not([data-focused]),
         #fpv-mv-stage[data-layout="focus"][data-count="3"] > .fpv-mv-tile:not([data-focused]),
@@ -8050,6 +8066,321 @@
         }
     }
 
+    const FOCUS_TARGET_AR = 16 / 9;
+    const FOCUS_STAGE_GAP = 3;
+    const FOCUS_MAIN_WEIGHT = 0.08;
+    let lastFocusLayoutKey = null;
+    let focusLayoutRaf = 0;
+
+    function focusVideoArea(w, h) {
+        if (w <= 0 || h <= 0) return 0;
+        return (w / h > FOCUS_TARGET_AR)
+            ? (h * FOCUS_TARGET_AR) * h
+            : w * (w / FOCUS_TARGET_AR);
+    }
+
+    function buildFocusBottomFullGrid(r, b, mW, mH, W, H, gap = FOCUS_STAGE_GAP) {
+        const bTileW = (W - gap * (b - 1)) / b;
+        let snappedMW = mW;
+        let matchedK = -1;
+        for (let k = 1; k < b; k += 1) {
+            const cut = k * bTileW + (k - 1) * gap;
+            if (Math.abs(snappedMW - cut) <= 10) {
+                snappedMW = cut;
+                matchedK = k;
+                break;
+            }
+        }
+        const rW = W - gap - snappedMW;
+        const bH = H - gap - mH;
+        const rH = (mH - gap * (r - 1)) / r;
+        if (rW < 40 || bH < 40 || rH < 40) return null;
+
+        let colTracks = [];
+        let mainColEnd = 1;
+        let rightColStart = 1;
+        const botColRanges = [];
+
+        if (matchedK !== -1) {
+            colTracks = Array(b).fill(bTileW);
+            mainColEnd = matchedK + 1;
+            rightColStart = matchedK + 1;
+            for (let i = 0; i < b; i += 1) botColRanges.push([i + 1, i + 2]);
+        } else {
+            let splitJ = -1;
+            for (let j = 0; j < b; j += 1) {
+                const start = j * (bTileW + gap);
+                const end = start + bTileW;
+                if (snappedMW > start && snappedMW < end) {
+                    splitJ = j;
+                    break;
+                }
+            }
+            if (splitJ === -1) return null;
+            const start = splitJ * (bTileW + gap);
+            const end = start + bTileW;
+            const leftSub = snappedMW - start;
+            const rightSub = end - (snappedMW + gap);
+            if (leftSub < 4 || rightSub < 4) return null;
+            let colIdx = 1;
+            for (let j = 0; j < b; j += 1) {
+                if (j === splitJ) {
+                    colTracks.push(leftSub, rightSub);
+                    botColRanges.push([colIdx, colIdx + 2]);
+                    mainColEnd = colIdx + 1;
+                    rightColStart = colIdx + 1;
+                    colIdx += 2;
+                } else {
+                    colTracks.push(bTileW);
+                    botColRanges.push([colIdx, colIdx + 1]);
+                    colIdx += 1;
+                }
+            }
+        }
+
+        const rowTracks = [...Array(r).fill(rH), bH];
+        const placements = [{ col: [1, mainColEnd], row: [1, r + 1] }];
+        for (let i = 0; i < r; i += 1) {
+            placements.push({ col: [rightColStart, colTracks.length + 1], row: [i + 1, i + 2] });
+        }
+        for (let i = 0; i < b; i += 1) {
+            placements.push({ col: botColRanges[i], row: [r + 1, r + 2] });
+        }
+
+        const mainA = focusVideoArea(snappedMW, mH);
+        const rA = focusVideoArea(rW, rH);
+        const bA = focusVideoArea(bTileW, bH);
+        const tot = W * H;
+        const vid = (mainA + r * rA + b * bA) / tot * 100;
+        const main = mainA / tot * 100;
+        const sideRatio = Math.max(rA, bA) / Math.max(1, Math.min(rA, bA));
+        if (sideRatio > 1.75) return null;
+        return { colTracks, rowTracks, placements, vid, main };
+    }
+
+    function computeFocusGridLayout(count, W, H, gap = FOCUS_STAGE_GAP) {
+        if (count < 2 || W < 320 || H < 220) return null;
+        const nSide = count - 1;
+        const tot = W * H;
+        const candidates = [];
+
+        // 1. Single right sidebar column (1+1 .. 1+4)
+        if (nSide <= 4) {
+            const minSideFrac = nSide === 1 ? 0.24 : nSide === 2 ? 0.22 : nSide === 3 ? 0.20 : 0.17;
+            const minRW = Math.max(170, W * minSideFrac);
+            const maxRW = W * (nSide <= 3 ? 0.28 : 0.30);
+            if (W - gap - minRW >= W * 0.50 && minRW <= maxRW) {
+                let best = null;
+                for (let rw = Math.round(minRW); rw <= Math.round(maxRW); rw += 4) {
+                    const mW = W - gap - rw;
+                    const rH = (H - gap * (nSide - 1)) / nSide;
+                    if (rH < 40) continue;
+                    const mainA = focusVideoArea(mW, H);
+                    const sideA = focusVideoArea(rw, rH);
+                    const vid = (mainA + nSide * sideA) / tot * 100;
+                    const main = mainA / tot * 100;
+                    const score = vid + main * FOCUS_MAIN_WEIGHT;
+                    if (!best || score > best.score) {
+                        const placements = [{ col: [1, 2], row: [1, nSide + 1] }];
+                        for (let i = 0; i < nSide; i += 1) {
+                            placements.push({ col: [2, 3], row: [i + 1, i + 2] });
+                        }
+                        best = {
+                            colTracks: [mW, rw],
+                            rowTracks: Array(nSide).fill(rH),
+                            placements,
+                            score,
+                        };
+                    }
+                }
+                if (best) candidates.push(best);
+            }
+        }
+
+        // 2. Two-column right sidebar (1+5 .. 1+8, activates automatically on wide/ultrawide stages)
+        if (nSide >= 5) {
+            const sideRows = Math.ceil(nSide / 2);
+            const minRW = Math.max(480, W * 0.24);
+            const maxRW = W * 0.44;
+            if (W - gap - minRW >= W * 0.50 && minRW <= maxRW) {
+                let best = null;
+                for (let rw = Math.round(minRW); rw <= Math.round(maxRW); rw += 6) {
+                    const mW = W - gap - rw;
+                    const scW = (rw - gap) / 2;
+                    const srH = (H - gap * (sideRows - 1)) / sideRows;
+                    if (srH < 40) continue;
+                    const mainA = focusVideoArea(mW, H);
+                    const hasOddLast = nSide % 2 === 1;
+                    const pairCount = Math.floor(nSide / 2) * 2;
+                    const vid = (mainA + pairCount * focusVideoArea(scW, srH) + (hasOddLast ? focusVideoArea(rw, srH) : 0)) / tot * 100;
+                    const main = mainA / tot * 100;
+                    const score = vid + main * FOCUS_MAIN_WEIGHT;
+                    if (!best || score > best.score) {
+                        const placements = [{ col: [1, 2], row: [1, sideRows + 1] }];
+                        for (let i = 0; i < nSide; i += 1) {
+                            const rr = Math.floor(i / 2);
+                            if (hasOddLast && i === nSide - 1) {
+                                placements.push({ col: [2, 4], row: [rr + 1, rr + 2] });
+                            } else {
+                                const cc = (i % 2) + 2;
+                                placements.push({ col: [cc, cc + 1], row: [rr + 1, rr + 2] });
+                            }
+                        }
+                        best = {
+                            colTracks: [mW, scW, scW],
+                            rowTracks: Array(sideRows).fill(srH),
+                            placements,
+                            score,
+                        };
+                    }
+                }
+                if (best) candidates.push(best);
+            }
+        }
+
+        // 3. L-Layout wrapping right + bottom (1+4 .. 1+8, eliminates black bars on 16:9 / 16:10)
+        const lPairs = {
+            5: [[2, 2]],
+            6: [[2, 3]],
+            7: [[3, 3], [2, 4]],
+            8: [[3, 4]],
+            9: [[4, 4], [3, 5]],
+        };
+        for (const [r, b] of (lPairs[count] || [])) {
+            const minRW = Math.max(150, W * 0.14);
+            const maxRW = W * 0.42;
+            const minBH = Math.max(100, H * 0.14);
+            const maxBH = H * 0.42;
+            if (W - gap - minRW < W * 0.45 || H - gap - minBH < H * 0.45) continue;
+            let best = null;
+            for (let mH = Math.round(H - gap - maxBH); mH <= Math.round(H - gap - minBH); mH += 4) {
+                const mwCands = new Set([Math.round(mH * FOCUS_TARGET_AR)]);
+                for (let pct = 56; pct <= 86; pct += 2) mwCands.add(Math.round(W * pct / 100));
+                for (const rawMW of mwCands) {
+                    const mW = Math.min(W - gap - minRW, Math.max(W - gap - maxRW, rawMW));
+                    const res = buildFocusBottomFullGrid(r, b, mW, mH, W, H, gap);
+                    if (!res) continue;
+                    const score = res.vid + res.main * FOCUS_MAIN_WEIGHT + (r >= b ? 0.35 : 0);
+                    if (!best || score > best.score) best = { ...res, score };
+                }
+            }
+            if (best) candidates.push(best);
+        }
+
+        // 4. Top-Main + Bottom-Grid (for narrow / half-screen / portrait viewports)
+        if (W / H < 1.35) {
+            const bCols = nSide <= 2 ? nSide : (nSide <= 4 ? 2 : (nSide <= 6 ? 3 : 4));
+            const bRows = Math.ceil(nSide / bCols);
+            const minMH = H * 0.35;
+            const maxMH = H * 0.68;
+            let best = null;
+            for (let mH = Math.round(minMH); mH <= Math.round(maxMH); mH += 4) {
+                const cw = (W - gap * (bCols - 1)) / bCols;
+                const rh = (H - gap - mH - gap * (bRows - 1)) / bRows;
+                if (rh < 80) continue;
+                const lastRowCount = nSide % bCols || bCols;
+                const spanLast = lastRowCount === 1;
+                const mainA = focusVideoArea(W, mH);
+                const fullCells = nSide - (spanLast ? 1 : 0);
+                const vid = (mainA + fullCells * focusVideoArea(cw, rh) + (spanLast ? focusVideoArea(W, rh) : 0)) / tot * 100;
+                const main = mainA / tot * 100;
+                const score = vid + main * FOCUS_MAIN_WEIGHT;
+                if (!best || score > best.score) {
+                    const placements = [{ col: [1, bCols + 1], row: [1, 2] }];
+                    for (let i = 0; i < nSide; i += 1) {
+                        const rr = Math.floor(i / bCols) + 2;
+                        if (spanLast && i === nSide - 1) {
+                            placements.push({ col: [1, bCols + 1], row: [rr, rr + 1] });
+                        } else {
+                            const cc = (i % bCols) + 1;
+                            placements.push({ col: [cc, cc + 1], row: [rr, rr + 1] });
+                        }
+                    }
+                    best = {
+                        colTracks: Array(bCols).fill(cw),
+                        rowTracks: [mH, ...Array(bRows).fill(rh)],
+                        placements,
+                        score,
+                    };
+                }
+            }
+            if (best) candidates.push(best);
+        }
+
+        if (candidates.length === 0) return null;
+        candidates.sort((a, b) => b.score - a.score);
+        return candidates[0];
+    }
+
+    function clearFocusStageLayout() {
+        if (lastFocusLayoutKey === null && !mvStage.style.gridTemplateColumns && !mvStage.style.gridTemplateRows) {
+            return;
+        }
+        mvStage.style.gridTemplateColumns = '';
+        mvStage.style.gridTemplateRows = '';
+        for (const tile of mvState.tiles) {
+            if (tile.el.style.gridColumn) tile.el.style.gridColumn = '';
+            if (tile.el.style.gridRow) tile.el.style.gridRow = '';
+        }
+        lastFocusLayoutKey = null;
+    }
+
+    function applyFocusStageLayout(force = false) {
+        const count = mvState.tiles.length;
+        if (!mvState.open || mvState.layout !== 'focus' || count < 2) {
+            clearFocusStageLayout();
+            return;
+        }
+        const W = Math.round(mvStage.clientWidth || window.innerWidth);
+        const H = Math.round(mvStage.clientHeight || window.innerHeight);
+        const focusedSlug = mvState.focusedSlug || mvState.tiles[0]?.slug || '';
+        const orderKey = mvState.tiles.map((tile) => tile.slug).join(',');
+        const key = `${count}|${W}x${H}|${focusedSlug}|${orderKey}`;
+        if (!force && key === lastFocusLayoutKey) return;
+
+        const layout = computeFocusGridLayout(count, W, H);
+        if (!layout) {
+            clearFocusStageLayout();
+            lastFocusLayoutKey = key;
+            return;
+        }
+
+        mvStage.style.gridTemplateColumns = layout.colTracks.map((v) => `${v.toFixed(3)}fr`).join(' ');
+        mvStage.style.gridTemplateRows = layout.rowTracks.map((v) => `${v.toFixed(3)}fr`).join(' ');
+
+        let focusedTile = mvState.tiles.find((tile) => tile.slug === focusedSlug) || mvState.tiles[0];
+        let sideIdx = 1;
+        for (const tile of mvState.tiles) {
+            const p = tile === focusedTile
+                ? layout.placements[0]
+                : layout.placements[sideIdx++];
+            if (p) {
+                tile.el.style.gridColumn = `${p.col[0]} / ${p.col[1]}`;
+                tile.el.style.gridRow = `${p.row[0]} / ${p.row[1]}`;
+            } else {
+                tile.el.style.gridColumn = '';
+                tile.el.style.gridRow = '';
+            }
+        }
+        lastFocusLayoutKey = key;
+    }
+
+    function scheduleFocusStageLayout() {
+        if (focusLayoutRaf) return;
+        focusLayoutRaf = requestAnimationFrame(() => {
+            focusLayoutRaf = 0;
+            applyFocusStageLayout();
+        });
+    }
+
+    const mvStageResizeObserver = typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            if (mvState.open && mvState.layout === 'focus' && mvState.tiles.length >= 2) {
+                scheduleFocusStageLayout();
+            }
+        })
+        : null;
+
     function syncMultiViewStage() {
         const count = mvState.tiles.length;
         if (count < 2 && mvState.layout !== 'grid') {
@@ -8130,6 +8461,7 @@
         mvDrawer.hidden = !mvState.drawerOpen;
         mvDrawerTitleText.textContent = t('drawer.title', { count, max: MAX_MV_TILES });
         syncMultiViewTilesUi();
+        applyFocusStageLayout();
         syncHudButtons();
         if (mvState.drawerOpen) renderMvDrawerList();
         publishHostState();
@@ -9028,6 +9360,7 @@
         }
         mvState.open = true;
         mvRoot.hidden = false;
+        mvStageResizeObserver?.observe(mvStage);
         setAttr(document.documentElement, 'data-fpv-mv-open', true);
 
         const seeds = [];
@@ -9095,6 +9428,12 @@
         mvPushedHistory = false;
         pendingMvHistoryPush = false;
         clearSoloUiIdle();
+        if (focusLayoutRaf) {
+            cancelAnimationFrame(focusLayoutRaf);
+            focusLayoutRaf = 0;
+        }
+        mvStageResizeObserver?.disconnect();
+        clearFocusStageLayout();
         for (const tile of mvState.tiles) {
             abortTileAutoReplace(tile);
             destroyTileStream(tile);
