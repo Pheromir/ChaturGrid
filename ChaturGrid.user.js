@@ -9852,24 +9852,26 @@
                     return;
                 }
             }
+            const targetEl = event.target instanceof Element ? event.target : null;
+            const isEditableTarget = Boolean(targetEl && (targetEl.isContentEditable || targetEl.closest('input, textarea, select')));
             if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
                 && mvState.open && mvState.layout === 'solo'
                 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                && !isEditableTarget) {
                 event.preventDefault();
                 stepMultiViewSolo(event.key === 'ArrowRight' ? 1 : -1);
                 return;
             }
             if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
                 && event.code === 'KeyH' && mvState.open && mvState.tiles.length > 0
-                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                && !isEditableTarget) {
                 event.preventDefault();
                 toggleMvHudAutoHide();
                 return;
             }
             if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
                 && event.code === 'KeyI' && room && !mvState.open
-                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                && !isEditableTarget) {
                 singleRoomStatsOpen = !singleRoomStatsOpen;
                 updateSingleRoomStatsOsd();
                 return;
@@ -9877,7 +9879,7 @@
             if (!live || isMultiViewOpen() || hud.contains(event.target) || filterPanel.contains(event.target)
                 || settingsBackdrop.contains(event.target)) return;
             if (type.startsWith('key')) {
-                if (event.target.isContentEditable || event.target.closest('input, textarea, select')) return;
+                if (isEditableTarget) return;
                 if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
             } else if (!isOnVideo(event, live.video)) return;
             lastInput = performance.now();
