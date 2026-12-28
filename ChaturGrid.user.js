@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.11.2
+// @version      1.11.3
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -2001,16 +2001,25 @@
             display: none !important;
         }
         .fpv-mv-stats {
-            padding: 1px 6px;
+            position: absolute;
+            left: 8px;
+            bottom: 8px;
+            z-index: 4;
+            padding: 2px 7px;
             border-radius: 5px;
-            background: rgba(12, 16, 22, 0.78);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(12, 16, 22, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.16);
             color: #b7c8da;
             font: 500 10px/1.3 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
             font-variant-numeric: tabular-nums;
             white-space: nowrap;
-            flex-shrink: 0;
             cursor: default;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .fpv-mv-tile:hover .fpv-mv-stats {
+            opacity: 1;
+            pointer-events: auto;
         }
         .fpv-mv-stats[hidden] {
             display: none !important;
@@ -2021,9 +2030,10 @@
         }
         .fpv-mv-stats-tip {
             position: absolute;
-            top: calc(100% - 2px);
-            left: 9px;
-            max-width: calc(100% - 18px);
+            bottom: calc(100% + 5px);
+            left: 0;
+            width: max-content;
+            max-width: calc(100cqw - 16px);
             box-sizing: border-box;
             z-index: 12;
             padding: 6px 9px;
@@ -2517,15 +2527,21 @@
             padding: 10px 14px;
             background: linear-gradient(0deg, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0) 100%);
             opacity: 1;
+            pointer-events: auto;
         }
-        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-bar:not(:hover) {
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-stats {
+            left: 14px;
+            bottom: 52px;
+            opacity: 1;
+            pointer-events: auto;
+        }
+        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-bar:not(:hover),
+        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-stats:not(:hover) {
             opacity: 0 !important;
             pointer-events: none;
         }
         #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-stats-tip {
-            top: auto;
-            bottom: calc(100% - 2px);
-            left: 14px;
+            max-width: calc(100cqw - 28px);
         }
         .fpv-mv-solo-nav {
             display: inline-flex;
@@ -2656,10 +2672,12 @@
             pointer-events: auto;
         }
         .fpv-mv-title-wrap {
+            flex: 1 1 auto;
             display: flex;
             align-items: center;
             gap: 6px;
             min-width: 0;
+            overflow: hidden;
         }
         .fpv-mv-room-link {
             color: #f3f7fb;
@@ -2757,6 +2775,30 @@
         }
         .fpv-mv-vol-slider[data-boost] {
             accent-color: #f6b94c;
+        }
+        @container (max-width: 420px) {
+            .fpv-mv-bar {
+                padding: 5px 6px;
+                gap: 5px;
+            }
+            .fpv-mv-actions {
+                gap: 2px;
+            }
+            .fpv-mv-tbtn {
+                width: 22px;
+                height: 22px;
+                font-size: 11px;
+                border-radius: 5px;
+            }
+            .fpv-mv-tbtn.fpv-mv-follow-btn svg {
+                width: 12px;
+                height: 12px;
+            }
+            .fpv-mv-vol-slider {
+                width: 42px;
+                height: 22px;
+                margin: 0 1px;
+            }
         }
         .fpv-mv-status {
             position: absolute;
@@ -7777,7 +7819,7 @@
         const volPill = document.createElement('span');
         volPill.className = 'fpv-mv-vol-pill';
         volPill.hidden = true;
-        titleWrap.append(gripEl, soloNav, linkEl, statsPill, volPill);
+        titleWrap.append(gripEl, soloNav, linkEl, volPill);
 
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
@@ -7847,7 +7889,7 @@
 
         actions.append(followBtn, muteBtn, volSlider, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
-        el.append(video, statusEl, bar);
+        el.append(video, statusEl, bar, statsPill);
 
         const tile = {
             slug: cleanSlug,
@@ -8010,13 +8052,13 @@
             updateTileStatsUi(tile);
         });
         el.addEventListener('click', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
             mvState.activeSlug = tile.slug;
             syncMultiViewTilesUi();
             syncFilterUi();
         });
         el.addEventListener('dblclick', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
             if (mvState.layout === 'solo') {
                 exitMultiViewSolo('grid');
             } else {
