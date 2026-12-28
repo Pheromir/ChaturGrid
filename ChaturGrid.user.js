@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.7.0
+// @version      1.7.1
 // @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -190,12 +190,12 @@
             // Room Card Floating Button & Queue Bar
             'card.badgeLive': '⊞ Live {index}',
             'card.badgeQueued': '⊞ {index}',
-            'card.livePrivate': '🔒 Private',
-            'card.liveHidden': '🔒 Hidden / Ticket',
-            'card.liveGroup': '🔒 Group',
-            'card.livePassword': '🔒 Password',
-            'card.liveAway': '🟡 Away',
-            'card.liveOffline': '🔴 Offline',
+            'card.livePrivate': 'PRIVATE',
+            'card.liveHidden': 'TICKET / HIDDEN',
+            'card.liveGroup': 'GROUP',
+            'card.livePassword': 'PASSWORD',
+            'card.liveAway': 'AWAY',
+            'card.liveOffline': 'OFFLINE',
             'card.inRemote': '✓ Multi-View',
             'card.sendRemote': '↗ Multi-View',
             'card.removeRemoteTitle': 'Remove from open Multi-View tab',
@@ -473,12 +473,12 @@
             // Room Card Floating Button & Queue Bar
             'card.badgeLive': '⊞ Live {index}',
             'card.badgeQueued': '⊞ {index}',
-            'card.livePrivate': '🔒 Privat',
-            'card.liveHidden': '🔒 Ticket / Hidden',
-            'card.liveGroup': '🔒 Gruppe',
-            'card.livePassword': '🔒 Passwort',
-            'card.liveAway': '🟡 Abwesend',
-            'card.liveOffline': '🔴 Offline',
+            'card.livePrivate': 'PRIVAT',
+            'card.liveHidden': 'TICKET / HIDDEN',
+            'card.liveGroup': 'GRUPPE',
+            'card.livePassword': 'PASSWORT',
+            'card.liveAway': 'ABWESEND',
+            'card.liveOffline': 'OFFLINE',
             'card.inRemote': '✓ Multi-View',
             'card.sendRemote': '↗ Multi-View',
             'card.removeRemoteTitle': 'Aus offenem Multi-View-Tab entfernen',
@@ -2016,28 +2016,51 @@
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
             pointer-events: none;
         }
+        .RoomCardThumbnail__labelContainer[data-fpv-live-label]::before {
+            content: attr(data-fpv-live-label);
+            display: inline-block;
+            vertical-align: baseline;
+            margin: 0 2px;
+            padding: 2px 6px;
+            border-radius: 2px;
+            background: #cc0000;
+            color: #fff;
+            font: 400 10px/normal UbuntuRegular, Arial, Helvetica, sans-serif;
+            text-transform: uppercase;
+            pointer-events: none;
+        }
+        .RoomCardThumbnail__labelContainer[data-fpv-live-label] > .thumbnail_label:empty {
+            display: none;
+        }
+        .RoomCardThumbnail__labelContainer[data-fpv-live-replace-cb] > .thumbnail_label_c_private_show,
+        .RoomCardThumbnail__labelContainer[data-fpv-live-replace-cb] > .RoomCardLabelPill--private:not([href*="private_price"]) {
+            display: none;
+        }
+        .RoomCardThumbnail__labelContainer[data-fpv-live-status="away"]::before {
+            background: #b8730e;
+        }
+        .RoomCardThumbnail__labelContainer[data-fpv-live-status="offline"]::before {
+            background: #4e5663;
+        }
         .RoomCardThumbnail[data-fpv-live-label]::before {
             content: attr(data-fpv-live-label);
             position: absolute;
-            top: 6px;
-            left: 6px;
+            bottom: 4px;
+            right: 5px;
             z-index: 6;
             padding: 2px 6px;
-            border-radius: 5px;
-            background: rgba(196, 22, 34, 0.93);
+            border-radius: 2px;
+            background: #cc0000;
             color: #fff;
-            font: 700 11px/1.2 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            font: 400 10px/normal UbuntuRegular, Arial, Helvetica, sans-serif;
+            text-transform: uppercase;
             pointer-events: none;
         }
-        .RoomCardThumbnail[data-fpv-mv-badge][data-fpv-live-label]::before {
-            top: 28px;
-        }
         .RoomCardThumbnail[data-fpv-live-status="away"]::before {
-            background: rgba(176, 114, 12, 0.93);
+            background: #b8730e;
         }
         .RoomCardThumbnail[data-fpv-live-status="offline"]::before {
-            background: rgba(58, 66, 78, 0.93);
+            background: #4e5663;
         }
         #fpv-card-mv-float {
             all: initial;
@@ -3666,9 +3689,11 @@
                 }
             }
 
-            // Passive live-status & rmlstResult badge enrichment (0 extra requests)
+            // Passive live-status & rmlstResult badge enrichment (0 extra requests, unified native CB look)
             const liveBadge = resolveCardLiveStatusBadge(slug, stateRoom);
             if (thumb) {
+                const labelContainer = thumb.querySelector('.RoomCardThumbnail__labelContainer');
+                const badgeHost = labelContainer || thumb;
                 const hasCbOfflineBadge = liveBadge?.kind === 'offline'
                     && Boolean(card.querySelector('.thumbnail_label_c_offline, .RoomCardLabelPill--offline'));
                 const showPassivePill = Boolean(
@@ -3676,8 +3701,14 @@
                     && !(hasCbPrivateBadge && liveBadge.kind === 'private')
                     && !hasCbOfflineBadge
                 );
-                setAttr(thumb, 'data-fpv-live-status', showPassivePill ? liveBadge.kind : null);
-                setAttr(thumb, 'data-fpv-live-label', showPassivePill ? liveBadge.label : null);
+                const replaceCbPrivate = Boolean(showPassivePill && hasCbPrivateBadge && liveBadge.isPrivateLike);
+                if (labelContainer) {
+                    setAttr(thumb, 'data-fpv-live-status', null);
+                    setAttr(thumb, 'data-fpv-live-label', null);
+                }
+                setAttr(badgeHost, 'data-fpv-live-status', showPassivePill ? liveBadge.kind : null);
+                setAttr(badgeHost, 'data-fpv-live-label', showPassivePill ? liveBadge.label : null);
+                setAttr(badgeHost, 'data-fpv-live-replace-cb', replaceCbPrivate);
             }
             if (liveBadge?.isPrivateLike && !hasCbPrivateBadge) {
                 badgeCounts.private += 1;
@@ -6316,8 +6347,17 @@
         }
         cardMvFloatBtn.hidden = false;
         const btnWidth = cardMvFloatBtn.offsetWidth || 88;
+        const card = thumb.closest('.RoomCard');
+        const star = card?.querySelector('[data-testid="follow-star"], .RoomCard__followStar');
+        let rightEdge = rect.right - 6;
+        if (star) {
+            const sr = star.getBoundingClientRect();
+            if (sr.width > 0 && sr.height > 0 && sr.top < rect.top + 48 && sr.right > rect.right - 60) {
+                rightEdge = Math.min(rightEdge, sr.left - 8);
+            }
+        }
         cardMvFloatBtn.style.top = `${Math.max(4, Math.round(rect.top + 6))}px`;
-        cardMvFloatBtn.style.left = `${Math.max(4, Math.round(rect.right - btnWidth - 6))}px`;
+        cardMvFloatBtn.style.left = `${Math.max(4, Math.round(rightEdge - btnWidth))}px`;
     }
 
     function hideCardMvButton() {
