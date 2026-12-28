@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.8.2
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.9.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -128,6 +128,8 @@
             'filter.audio.rightTitle': 'Right channel only (mirrored to both ears)',
             'filter.audio.compLabel': '⚡ Compressor',
             'filter.audio.compTitle': 'Dynamics compressor: tames loud peaks (e.g. tip alerts) and lifts quiet speech',
+            'filter.audio.volume': 'Volume',
+            'filter.audio.volumeTitle': 'Per-room volume (0–200%, >100% boost via Web Audio · double-click to reset)',
             'filter.audio.on': 'On',
             'filter.audio.off': 'Off',
 
@@ -141,6 +143,8 @@
             'settings.langAuto': 'Auto ({lang})',
             'settings.langEn': 'English',
             'settings.langDe': 'Deutsch',
+            'settings.saveAudioLabel': 'Save audio settings per room',
+            'settings.saveAudioHint': 'Persist volume, channel mode & compressor per account ID (Off = session only)',
             'settings.secAutoReplace': 'Multi-View & Auto-Replace',
             'settings.arOfflineLabel': 'Offline delay',
             'settings.arOfflineHint': 'Seconds before an offline tile is replaced (5–300 s)',
@@ -189,6 +193,8 @@
             'hud.fullPageToggle': 'Toggle full-page video',
             'hud.fullPageExitTitle': 'Exit full-page video (show chat)',
             'hud.fullPageEnterTitle': 'Show video in full-page mode',
+            'hud.roomMuteTitle': 'Mute / unmute stream',
+            'hud.roomVolumeTitle': 'Room volume: {vol}% (double-click to reset to 100%)',
             'hud.layoutBackToGrid': '⊞ Back to {grid}',
             'hud.layoutBackToGridTitle': 'Exit Solo view and return to {grid} (Esc)',
             'hud.layoutFocus': '⊞ 1+{others} Focus',
@@ -291,6 +297,7 @@
             'tile.pinTitle': 'Pin tile (protect from Auto-Replace)',
             'tile.unpinTitle': 'Pinned (protected from Auto-Replace) – click to unpin',
             'tile.muteTitle': 'Toggle audio for this tile',
+            'tile.volumeTitle': 'Room volume: {vol}% (double-click to reset to 100%)',
             'tile.focusTitle': 'Enlarge (1+N Focus) / back to grid',
             'tile.soloEnterTitle': 'Solo full-window view',
             'tile.soloExitTitle': 'Back to grid view (Esc)',
@@ -423,6 +430,8 @@
             'filter.audio.rightTitle': 'Nur rechter Kanal (auf beide Ohren)',
             'filter.audio.compLabel': '⚡ Kompressor',
             'filter.audio.compTitle': 'Dynamik-Kompressor: dämpft laute Spitzen (z. B. Tip-Alerts) und hebt leise Stimmen an',
+            'filter.audio.volume': 'Lautstärke',
+            'filter.audio.volumeTitle': 'Lautstärke pro Raum (0–200 %, >100 % Boost per Web Audio · Doppelklick = 100 %)',
             'filter.audio.on': 'An',
             'filter.audio.off': 'Aus',
 
@@ -436,6 +445,8 @@
             'settings.langAuto': 'Auto ({lang})',
             'settings.langEn': 'English',
             'settings.langDe': 'Deutsch',
+            'settings.saveAudioLabel': 'Audio-Einstellungen pro Raum speichern',
+            'settings.saveAudioHint': 'Speichert Lautstärke, Kanalwahl & Kompressor pro Account-ID (Aus = nur temporär in diesem Tab)',
             'settings.secAutoReplace': 'Multi-View & Auto-Replace',
             'settings.arOfflineLabel': 'Offline-Wartezeit',
             'settings.arOfflineHint': 'Sekunden bis eine Offline-Kachel ersetzt wird (5–300 s)',
@@ -484,6 +495,8 @@
             'hud.fullPageToggle': 'Vollbild-Video umschalten',
             'hud.fullPageExitTitle': 'Vollbild-Video beenden (Chat anzeigen)',
             'hud.fullPageEnterTitle': 'Video im Vollbild-Modus anzeigen',
+            'hud.roomMuteTitle': 'Ton umschalten',
+            'hud.roomVolumeTitle': 'Raum-Lautstärke: {vol}% (Doppelklick = 100%)',
             'hud.layoutBackToGrid': '⊞ Zurück zu {grid}',
             'hud.layoutBackToGridTitle': 'Solo-Ansicht beenden und zurück zu {grid} (Esc)',
             'hud.layoutFocus': '⊞ 1+{others} Fokus',
@@ -586,6 +599,7 @@
             'tile.pinTitle': 'Kachel anpinnen (vor Auto-Replace schützen)',
             'tile.unpinTitle': 'Angepinnt (vor Auto-Replace geschützt) – zum Lösen klicken',
             'tile.muteTitle': 'Ton für diese Kachel umschalten',
+            'tile.volumeTitle': 'Raum-Lautstärke: {vol}% (Doppelklick = 100%)',
             'tile.focusTitle': 'Vergrößern (1+N Fokus) / zurück zum Grid',
             'tile.soloEnterTitle': 'Solo-Vollbildansicht',
             'tile.soloExitTitle': 'Zurück zur Grid-Ansicht (Esc)',
@@ -713,6 +727,7 @@
     ];
     const VALID_GENDER_IDS = new Set(ROOM_GENDERS.map((g) => g.id));
     const VIDEO_FILTERS_KEY = 'roomVideoFilters';
+    const SAVE_ROOM_AUDIO_KEY = 'saveRoomAudioSettings';
     const ROOM_UID_MAP_KEY = 'roomUidBySlug';
     const MAX_UID_CACHE_ENTRIES = 1000;
     const MV_BUS_KEY = 'mvBusEvent';
@@ -1385,6 +1400,9 @@
         html[data-fpv-room-active], html[data-fpv-room-active] > body {
             overflow: hidden !important;
         }
+        html[data-fpv-room-active] [${ATTRIBUTE}] > video::-webkit-media-controls {
+            display: none !important;
+        }
         #fpv-hud {
             position: fixed;
             top: 6px;
@@ -1484,6 +1502,10 @@
         #fpv-hud[data-mv-open] > #full-page-video-toggle,
         #fpv-hud[data-mv-open] > #fpv-send-mv-btn,
         #fpv-hud[data-mv-open] > #fpv-open-mv-btn,
+        #fpv-hud[data-mv-open] > #fpv-room-follow-btn,
+        #fpv-hud[data-mv-open] > #fpv-room-vol-wrap,
+        #fpv-room-follow-btn[hidden],
+        #fpv-room-vol-wrap[hidden],
         .fpv-mv-tbtn[hidden],
         .fpv-mv-qbtn[hidden],
         #fpv-list-mv-btn[hidden] {
@@ -1498,6 +1520,88 @@
             border-color: #4cc2ff;
             color: #7ad4ff;
             background: rgba(14, 45, 68, 0.88);
+        }
+        #fpv-room-follow-btn {
+            width: 32px;
+            padding: 0;
+        }
+        #fpv-room-follow-btn svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.9;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            pointer-events: none;
+        }
+        #fpv-room-follow-btn[data-following] {
+            border-color: rgba(244, 63, 94, 0.72);
+            background: rgba(190, 24, 68, 0.88);
+            color: #fff;
+        }
+        #fpv-room-follow-btn[data-following] svg {
+            fill: #ff5c7c;
+            stroke: #fff;
+        }
+        #fpv-room-follow-btn[data-follow-unknown] {
+            opacity: 0.75;
+        }
+        #fpv-room-follow-btn[data-busy] {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        #fpv-room-vol-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 32px;
+            padding: 0 10px 0 4px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 999px;
+            background: rgba(16, 20, 26, 0.84);
+            backdrop-filter: blur(8px);
+            color: #e9eff7;
+            box-sizing: border-box;
+        }
+        #fpv-room-vol-wrap:hover {
+            background: rgba(30, 38, 50, 0.95);
+            border-color: rgba(255, 255, 255, 0.45);
+        }
+        #fpv-room-mute-btn {
+            all: initial;
+            box-sizing: border-box;
+            width: 24px;
+            height: 24px;
+            border-radius: 999px;
+            color: #e9eff7;
+            font: 600 13px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        #fpv-room-mute-btn:hover {
+            background: rgba(255, 255, 255, 0.14);
+        }
+        #fpv-room-vol-slider {
+            width: 78px;
+            margin: 0;
+            accent-color: #4cc2ff;
+            cursor: pointer;
+        }
+        #fpv-room-vol-slider[data-boost] {
+            accent-color: #f6b94c;
+        }
+        #fpv-room-vol-val {
+            min-width: 34px;
+            text-align: right;
+            font: 600 11px/1 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+            font-variant-numeric: tabular-nums;
+            color: #cfe4f5;
+        }
+        #fpv-room-vol-val[data-boost] {
+            color: #f6b94c;
         }
         .fpv-hud-btn svg {
             width: 15px;
@@ -2626,6 +2730,17 @@
         .fpv-mv-tbtn.fpv-mv-follow-btn[data-busy] {
             opacity: 0.5;
             pointer-events: none;
+        }
+        .fpv-mv-vol-slider {
+            width: 60px;
+            height: 24px;
+            margin: 0 2px;
+            accent-color: #4cc2ff;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .fpv-mv-vol-slider[data-boost] {
+            accent-color: #f6b94c;
         }
         .fpv-mv-status {
             position: absolute;
@@ -4405,7 +4520,9 @@
 
     const hud = document.createElement('div');
     hud.id = 'fpv-hud';
-    hud.addEventListener('mousedown', (event) => event.preventDefault());
+    hud.addEventListener('mousedown', (event) => {
+        if (!event.target.closest('input')) event.preventDefault();
+    });
 
     function createSvgIcon(paths, viewBox = '0 0 16 16') {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -4459,6 +4576,7 @@
             rot: 0,
             am: 'stereo',
             comp: false,
+            vol: 100,
         };
     }
 
@@ -4482,6 +4600,7 @@
             rot: VALID_ROTATIONS.includes(rawRot) ? rawRot : 0,
             am: AUDIO_MODES.includes(rawAm) ? rawAm : 'stereo',
             comp: raw?.comp === true,
+            vol: clamp(raw?.vol, 0, 200, 100),
         };
     }
 
@@ -4493,6 +4612,7 @@
         if (clean.rot !== 0) out.rot = clean.rot;
         if (clean.am !== 'stereo') out.am = clean.am;
         if (clean.comp) out.comp = true;
+        if (clean.vol !== 100) out.vol = clean.vol;
         return out;
     }
 
@@ -4502,6 +4622,8 @@
 
     let roomFiltersCache = loadStoredObject(VIDEO_FILTERS_KEY);
     let roomUidMapCache = loadStoredObject(ROOM_UID_MAP_KEY);
+    let saveRoomAudioSettings = GM_getValue(SAVE_ROOM_AUDIO_KEY, true) !== false;
+    const sessionAudioOverrides = new Map(); // slug -> { vol, am, comp }
     const pendingUidLookups = new Set();
     const uidLookupBackoff = new Map(); // slug -> { tries, retryAfter }
     let dossierScannedRoom = null;
@@ -4509,7 +4631,7 @@
     function isDefaultFilter(filter) {
         return filter.b === 100 && filter.c === 100 && filter.s === 100
             && filter.z === 100 && filter.fit === 'contain' && !filter.flip && filter.rot === 0
-            && filter.am === 'stereo' && !filter.comp;
+            && filter.am === 'stereo' && !filter.comp && filter.vol === 100;
     }
 
     function getKnownRoomUid(roomName) {
@@ -4669,7 +4791,17 @@
         const uidKey = uid ? `uid:${uid}` : null;
         const raw = (uidKey && Object.hasOwn(roomFiltersCache, uidKey) ? roomFiltersCache[uidKey] : null)
             || (Object.hasOwn(roomFiltersCache, slug) ? roomFiltersCache[slug] : null);
-        return raw ? sanitizeFilterObj(raw) : defaultFilter();
+        const base = raw ? sanitizeFilterObj(raw) : defaultFilter();
+        const override = sessionAudioOverrides.get(slug);
+        if (override) {
+            return {
+                ...base,
+                vol: override.vol,
+                am: override.am,
+                comp: override.comp,
+            };
+        }
+        return base;
     }
 
     function formatFilterCss(filter) {
@@ -4764,6 +4896,9 @@
             const makeupGain = ctx.createGain();
             makeupGain.gain.value = 1.65;
 
+            const volumeGain = ctx.createGain();
+            volumeGain.gain.value = 1;
+
             const graph = {
                 ctx,
                 source,
@@ -4772,6 +4907,7 @@
                 merger,
                 compressor,
                 makeupGain,
+                volumeGain,
                 mode: null,
                 comp: null,
             };
@@ -4787,10 +4923,16 @@
         const filter = getRoomFilter(roomName);
         const mode = filter.am;
         const comp = Boolean(filter.comp);
-        const needsProcessing = mode !== 'stereo' || comp;
+        const volPct = typeof filter.vol === 'number' && Number.isFinite(filter.vol) ? filter.vol : 100;
+        const gainVal = Math.min(2, Math.max(0, volPct / 100));
+        const needsProcessing = mode !== 'stereo' || comp || volPct > 100;
 
         let graph = audioGraphByVideo.get(videoEl);
         if (!graph) {
+            const nativeVol = Math.min(1, gainVal);
+            if (Math.abs(videoEl.volume - nativeVol) > 0.005) {
+                try { videoEl.volume = nativeVol; } catch {}
+            }
             if (!needsProcessing) {
                 pendingAudioVideos.delete(videoEl);
                 return;
@@ -4814,6 +4956,13 @@
         }
 
         pendingAudioVideos.delete(videoEl);
+        // Keep native element volume at 1.0 so volumeGain controls 0%–200% cleanly without double attenuation.
+        if (Math.abs(videoEl.volume - 1) > 0.005) {
+            try { videoEl.volume = 1; } catch {}
+        }
+        if (Math.abs(graph.volumeGain.gain.value - gainVal) > 0.002) {
+            graph.volumeGain.gain.value = gainVal;
+        }
         if (graph.mode === mode && graph.comp === comp) return;
 
         try { graph.source.disconnect(); } catch {}
@@ -4822,6 +4971,7 @@
         try { graph.merger.disconnect(); } catch {}
         try { graph.compressor.disconnect(); } catch {}
         try { graph.makeupGain.disconnect(); } catch {}
+        try { graph.volumeGain.disconnect(); } catch {}
 
         let tail = graph.source;
         if (mode === 'mono') {
@@ -4838,10 +4988,11 @@
         if (comp) {
             tail.connect(graph.compressor);
             graph.compressor.connect(graph.makeupGain);
-            graph.makeupGain.connect(graph.ctx.destination);
+            graph.makeupGain.connect(graph.volumeGain);
         } else {
-            tail.connect(graph.ctx.destination);
+            tail.connect(graph.volumeGain);
         }
+        graph.volumeGain.connect(graph.ctx.destination);
 
         graph.mode = mode;
         graph.comp = comp;
@@ -5010,6 +5161,47 @@
     const audioSection = document.createElement('div');
     audioSection.className = 'fpv-audio-section';
 
+    const audioVolRow = document.createElement('div');
+    audioVolRow.className = 'fpv-filter-row';
+    const audioVolMeta = document.createElement('div');
+    audioVolMeta.className = 'fpv-filter-meta';
+    const audioVolLbl = document.createElement('span');
+    audioVolLbl.textContent = t('filter.audio.volume');
+    audioVolLbl.title = t('filter.audio.volumeTitle');
+    const audioVolVal = document.createElement('span');
+    audioVolVal.className = 'fpv-filter-val';
+    audioVolVal.textContent = '100%';
+    audioVolVal.title = t('filter.dblClickReset');
+    audioVolMeta.append(audioVolLbl, audioVolVal);
+    const audioVolInput = document.createElement('input');
+    audioVolInput.className = 'fpv-filter-range';
+    audioVolInput.type = 'range';
+    audioVolInput.min = '0';
+    audioVolInput.max = '200';
+    audioVolInput.step = '5';
+    audioVolInput.value = '100';
+    audioVolInput.addEventListener('input', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        const v = Number(audioVolInput.value);
+        if (v > 100) ensureAudioContext();
+        setRoomVolume(target.slug, v, false);
+    });
+    audioVolInput.addEventListener('change', () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        setRoomVolume(target.slug, Number(audioVolInput.value), true);
+    });
+    const resetAudioVol = () => {
+        const target = getFilterTarget();
+        if (!target) return;
+        setRoomVolume(target.slug, 100, true);
+    };
+    audioVolInput.addEventListener('dblclick', resetAudioVol);
+    audioVolLbl.addEventListener('dblclick', resetAudioVol);
+    audioVolVal.addEventListener('dblclick', resetAudioVol);
+    audioVolRow.append(audioVolMeta, audioVolInput);
+
     const audioModeRow = document.createElement('div');
     audioModeRow.className = 'fpv-audio-row';
     const audioSeg = document.createElement('div');
@@ -5031,7 +5223,7 @@
             if (!target) return;
             ensureAudioContext();
             const next = { ...getRoomFilter(target.slug), am: modeKey };
-            setRoomFilter(target.slug, next, true, { fromUserGesture: true });
+            setRoomFilter(target.slug, next, true, { fromUserGesture: true, audioOnly: true });
         });
         audioSeg.append(btn);
         audioModeBtns[modeKey] = btn;
@@ -5054,16 +5246,16 @@
         if (!target) return;
         ensureAudioContext();
         const current = getRoomFilter(target.slug);
-        setRoomFilter(target.slug, { ...current, comp: !current.comp }, true, { fromUserGesture: true });
+        setRoomFilter(target.slug, { ...current, comp: !current.comp }, true, { fromUserGesture: true, audioOnly: true });
     });
 
-    audioSection.append(audioModeRow, audioCompBtn);
+    audioSection.append(audioVolRow, audioModeRow, audioCompBtn);
     filterPanel.append(audioSection);
 
     filterReset.addEventListener('click', () => {
         const target = getFilterTarget();
         if (!target) return;
-        setRoomFilter(target.slug, defaultFilter(), true, { fromUserGesture: true });
+        setRoomFilter(target.slug, defaultFilter(), true, { fromUserGesture: true, clearSessionAudio: true });
     });
 
     // =========================================================================
@@ -5135,7 +5327,33 @@
         langSeg.append(btn);
         langBtns[code] = btn;
     }
-    secGeneral.append(secGeneralHdr, langLabel, langSeg);
+    const saveAudioRow = document.createElement('div');
+    saveAudioRow.className = 'fpv-settings-row';
+    const saveAudioWrap = document.createElement('div');
+    saveAudioWrap.className = 'fpv-settings-label-wrap';
+    const saveAudioLbl = document.createElement('span');
+    saveAudioLbl.className = 'fpv-settings-label';
+    const saveAudioHint = document.createElement('span');
+    saveAudioHint.className = 'fpv-settings-hint';
+    saveAudioWrap.append(saveAudioLbl, saveAudioHint);
+    const saveAudioBtn = document.createElement('button');
+    saveAudioBtn.id = 'fpv-settings-save-audio';
+    saveAudioBtn.className = 'fpv-audio-comp-btn';
+    saveAudioBtn.type = 'button';
+    saveAudioBtn.style.width = 'auto';
+    saveAudioBtn.style.minWidth = '64px';
+    saveAudioBtn.style.justifyContent = 'center';
+    const saveAudioStateEl = document.createElement('span');
+    saveAudioStateEl.className = 'fpv-audio-comp-state';
+    saveAudioBtn.append(saveAudioStateEl);
+    saveAudioBtn.addEventListener('click', () => {
+        saveRoomAudioSettings = !saveRoomAudioSettings;
+        GM_setValue(SAVE_ROOM_AUDIO_KEY, saveRoomAudioSettings);
+        syncSettingsUi();
+    });
+    saveAudioRow.append(saveAudioWrap, saveAudioBtn);
+
+    secGeneral.append(secGeneralHdr, langLabel, langSeg, saveAudioRow);
 
     // Section 2: Multi-View & Auto-Replace
     const secAr = document.createElement('section');
@@ -5289,6 +5507,10 @@
         settingsCloseBtn.title = t('settings.closeTitle');
         secGeneralTitle.textContent = t('settings.secGeneral');
         langLabel.textContent = t('settings.language');
+        saveAudioLbl.textContent = t('settings.saveAudioLabel');
+        saveAudioHint.textContent = t('settings.saveAudioHint');
+        saveAudioBtn.toggleAttribute('data-on', saveRoomAudioSettings);
+        saveAudioStateEl.textContent = saveRoomAudioSettings ? t('filter.audio.on') : t('filter.audio.off');
         langBtns.auto.textContent = t('settings.langAuto', { lang: detected });
         langBtns.en.textContent = t('settings.langEn');
         langBtns.de.textContent = t('settings.langDe');
@@ -5392,6 +5614,7 @@
             schemaVersion: 1,
             exportedAt: new Date().toISOString(),
             uiLocale: uiLocalePref,
+            saveRoomAudioSettings,
             cardWidth,
             hiddenRoomBadges: [...hiddenRoomBadges].sort(),
             hiddenRoomGenders: [...hiddenRoomGenders].sort(),
@@ -5479,6 +5702,10 @@
         if (typeof parsed.uiLocale === 'string') {
             uiLocalePref = normalizeLocalePref(parsed.uiLocale);
             GM_setValue(LOCALE_KEY, uiLocalePref);
+        }
+        if (typeof parsed.saveRoomAudioSettings === 'boolean') {
+            saveRoomAudioSettings = parsed.saveRoomAudioSettings;
+            GM_setValue(SAVE_ROOM_AUDIO_KEY, saveRoomAudioSettings);
         }
         if (typeof parsed.cardWidth === 'number' && Number.isFinite(parsed.cardWidth)) {
             applyCardWidth(parsed.cardWidth, true);
@@ -5753,6 +5980,11 @@
                 audioModeBtns[modeKey].title = t(`filter.audio.${modeKey}Title`);
                 audioModeBtns[modeKey].toggleAttribute('data-active', current.am === modeKey);
             }
+            audioVolLbl.textContent = t('filter.audio.volume');
+            audioVolLbl.title = t('filter.audio.volumeTitle');
+            audioVolInput.value = String(current.vol);
+            audioVolVal.textContent = `${current.vol}%`;
+            audioVolVal.title = t('filter.dblClickReset');
             audioCompLabel.textContent = t('filter.audio.compLabel');
             audioCompBtn.title = t('filter.audio.compTitle');
             audioCompBtn.toggleAttribute('data-on', current.comp);
@@ -5771,6 +6003,7 @@
         }
         applyMultiViewFilters(opts);
         syncFilterUi();
+        if (typeof syncRoomVolumeUi === 'function') syncRoomVolumeUi();
     }
 
     function setRoomFilter(roomName, rawFilter, persist = false, opts = {}) {
@@ -5780,30 +6013,71 @@
         const storeKey = filterStorageKey(slug);
         if (!storeKey) return;
         const clean = sanitizeFilterObj(rawFilter);
-        if (persist) {
+
+        let filterToStore = clean;
+        if (opts.clearSessionAudio) {
+            sessionAudioOverrides.delete(slug);
+        } else if (!saveRoomAudioSettings) {
+            sessionAudioOverrides.set(slug, { vol: clean.vol, am: clean.am, comp: clean.comp });
+            // Keep persisted audio fields untouched when "Save audio settings per room" is disabled.
+            const uid = getKnownRoomUid(slug);
+            const uidKey = uid ? `uid:${uid}` : null;
+            const storedRaw = (uidKey && Object.hasOwn(roomFiltersCache, uidKey) ? roomFiltersCache[uidKey] : null)
+                || (Object.hasOwn(roomFiltersCache, slug) ? roomFiltersCache[slug] : null);
+            const storedClean = storedRaw ? sanitizeFilterObj(storedRaw) : defaultFilter();
+            filterToStore = {
+                ...clean,
+                vol: storedClean.vol,
+                am: storedClean.am,
+                comp: storedClean.comp,
+            };
+        } else {
+            sessionAudioOverrides.delete(slug);
+        }
+
+        if (persist && (!opts.audioOnly || saveRoomAudioSettings || opts.clearSessionAudio)) {
             const latest = loadStoredObject(VIDEO_FILTERS_KEY);
-            if (isDefaultFilter(clean)) {
+            if (isDefaultFilter(filterToStore)) {
                 delete latest[storeKey];
                 delete latest[slug];
             } else {
-                latest[storeKey] = compactFilterForStorage(clean);
+                latest[storeKey] = compactFilterForStorage(filterToStore);
                 if (storeKey !== slug) delete latest[slug];
             }
             roomFiltersCache = latest;
             GM_setValue(VIDEO_FILTERS_KEY, toPlainObject(roomFiltersCache));
-        } else {
-            if (isDefaultFilter(clean)) {
+        } else if (!opts.audioOnly || saveRoomAudioSettings || opts.clearSessionAudio) {
+            if (isDefaultFilter(filterToStore)) {
                 delete roomFiltersCache[storeKey];
                 delete roomFiltersCache[slug];
             } else {
-                roomFiltersCache[storeKey] = compactFilterForStorage(clean);
+                roomFiltersCache[storeKey] = compactFilterForStorage(filterToStore);
                 if (storeKey !== slug) delete roomFiltersCache[slug];
             }
         }
         refreshAllVideoFilters(opts);
     }
 
+    function setRoomVolume(roomName, volPct, persist = false, opts = {}) {
+        const slug = roomName?.toLowerCase();
+        if (!isValidRoomSlug(slug)) return 100;
+        const clamped = Math.min(200, Math.max(0, Math.round(Number(volPct))));
+        if (!Number.isFinite(clamped)) return 100;
+        const current = getRoomFilter(slug);
+        setRoomFilter(slug, { ...current, vol: clamped }, persist, {
+            fromUserGesture: true,
+            audioOnly: true,
+            ...opts,
+        });
+        return clamped;
+    }
+
     if (typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(SAVE_ROOM_AUDIO_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            saveRoomAudioSettings = newVal !== false;
+            if (!settingsBackdrop.hidden) syncSettingsUi();
+        });
         GM_addValueChangeListener(VIDEO_FILTERS_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
             roomFiltersCache = createNullObj(newVal);
@@ -5821,6 +6095,47 @@
         filterPanel.hidden = !filterPanel.hidden;
         syncFilterUi();
     });
+
+    const roomFollowBtn = document.createElement('button');
+    roomFollowBtn.id = 'fpv-room-follow-btn';
+    roomFollowBtn.className = 'fpv-hud-btn';
+    roomFollowBtn.type = 'button';
+    roomFollowBtn.title = t('tile.followLoadingTitle');
+    {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M12 20.4l-1.35-1.23C5.6 14.6 2.5 11.78 2.5 8.35 2.5 5.56 4.7 3.5 7.45 3.5c1.62 0 3.18.76 4.2 1.96l.35.42.35-.42C13.37 4.26 14.93 3.5 16.55 3.5 19.3 3.5 21.5 5.56 21.5 8.35c0 3.43-3.1 6.25-8.15 10.82L12 20.4z');
+        svg.append(path);
+        roomFollowBtn.append(svg);
+    }
+    roomFollowBtn.hidden = true;
+
+    const roomVolWrap = document.createElement('div');
+    roomVolWrap.id = 'fpv-room-vol-wrap';
+    roomVolWrap.hidden = true;
+
+    const roomMuteBtn = document.createElement('button');
+    roomMuteBtn.id = 'fpv-room-mute-btn';
+    roomMuteBtn.type = 'button';
+    roomMuteBtn.textContent = '🔊';
+    roomMuteBtn.title = t('hud.roomMuteTitle');
+
+    const roomVolSlider = document.createElement('input');
+    roomVolSlider.id = 'fpv-room-vol-slider';
+    roomVolSlider.type = 'range';
+    roomVolSlider.min = '0';
+    roomVolSlider.max = '200';
+    roomVolSlider.step = '5';
+    roomVolSlider.value = '100';
+
+    const roomVolVal = document.createElement('span');
+    roomVolVal.id = 'fpv-room-vol-val';
+    roomVolVal.textContent = '100%';
+    roomVolVal.title = t('filter.dblClickReset');
+
+    roomVolWrap.append(roomMuteBtn, roomVolSlider, roomVolVal);
 
     const sendMvBtn = document.createElement('button');
     sendMvBtn.id = 'fpv-send-mv-btn';
@@ -5897,7 +6212,7 @@
         update();
     });
 
-    hud.append(sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
+    hud.append(roomFollowBtn, roomVolWrap, sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
 
     // =========================================================================
     // Multi-View (up to 3x3 / 1+8 / Solo) & Cross-Tab Room Sending
@@ -5956,11 +6271,12 @@
     };
     applyMultiViewFilters = (opts = {}) => {
         for (const tile of mvState.tiles) {
-            const tileOpts = opts.fromUserGesture && tile.slug === mvState.activeSlug
+            const tileOpts = opts.fromUserGesture && (tile.slug === mvState.activeSlug || tile.slug === mvState.audioSlug)
                 ? { fromUserGesture: true }
                 : {};
             applyVideoFilter(tile.video, tile.slug, tileOpts);
         }
+        if (mvState.open) syncMultiViewTilesUi();
     };
 
     listMvBtn.append(
@@ -7116,7 +7432,7 @@
 
             applyVideoFilter(tile.video, tile.slug);
             tile.video.muted = mvState.audioSlug !== tile.slug;
-            tile.video.volume = mvState.volume;
+            applyAudioFilter(tile.video, tile.slug);
 
             if (typeof Hls !== 'undefined' && Hls.isSupported()) {
                 const manyTiles = mvState.tiles.length >= 5;
@@ -7224,9 +7540,8 @@
         for (const tile of mvState.tiles) {
             const unmuted = tile.slug === mvState.audioSlug;
             tile.video.muted = !unmuted;
-            tile.video.volume = mvState.volume;
+            applyAudioFilter(tile.video, tile.slug, { fromUserGesture: unmuted });
             if (unmuted) {
-                applyAudioFilter(tile.video, tile.slug, { fromUserGesture: true });
                 if (tile.video.paused && tile.state === 'live') {
                     tile.video.play().catch(() => {});
                 }
@@ -7347,8 +7662,11 @@
         syncFilterUi();
     }
 
-    function flashTileVolume(tile) {
-        tile.volPill.textContent = `${Math.round(mvState.volume * 100)}%`;
+    function flashTileVolume(tile, volPct = null) {
+        const shownVol = typeof volPct === 'number' && Number.isFinite(volPct)
+            ? volPct
+            : getRoomFilter(tile.slug).vol;
+        tile.volPill.textContent = `${Math.round(shownVol)}%`;
         tile.volPill.hidden = false;
         clearTimeout(tile.volTimer);
         tile.volTimer = setTimeout(() => {
@@ -7420,7 +7738,9 @@
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
         actions.draggable = false;
-        actions.addEventListener('mousedown', (event) => event.preventDefault());
+        actions.addEventListener('mousedown', (event) => {
+            if (!event.target.closest('input')) event.preventDefault();
+        });
 
         const followBtn = document.createElement('button');
         followBtn.className = 'fpv-mv-tbtn fpv-mv-follow-btn';
@@ -7439,6 +7759,17 @@
         muteBtn.className = 'fpv-mv-tbtn';
         muteBtn.type = 'button';
         muteBtn.title = t('tile.muteTitle');
+
+        const volSlider = document.createElement('input');
+        volSlider.className = 'fpv-mv-vol-slider';
+        volSlider.type = 'range';
+        volSlider.min = '0';
+        volSlider.max = '200';
+        volSlider.step = '5';
+        volSlider.draggable = false;
+        const initTileVol = getRoomFilter(cleanSlug).vol;
+        volSlider.value = String(initTileVol);
+        volSlider.title = t('tile.volumeTitle', { vol: initTileVol });
 
         const pinBtn = document.createElement('button');
         pinBtn.className = 'fpv-mv-tbtn';
@@ -7470,7 +7801,7 @@
         closeBtn.textContent = '✕';
         closeBtn.title = t('tile.closeTitle');
 
-        actions.append(followBtn, muteBtn, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
+        actions.append(followBtn, muteBtn, volSlider, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
         el.append(video, statusEl, bar);
 
@@ -7490,6 +7821,7 @@
             soloPosEl,
             followBtn,
             muteBtn,
+            volSlider,
             pinBtn,
             focusBtn,
             soloBtn,
@@ -7550,8 +7882,31 @@
         muteBtn.addEventListener('click', (event) => {
             event.stopPropagation();
             mvState.activeSlug = tile.slug;
+            const willUnmute = mvState.audioSlug !== tile.slug;
+            if (willUnmute && getRoomFilter(tile.slug).vol === 0) {
+                setRoomVolume(tile.slug, 50, false);
+            }
             setMultiViewAudio(tile.slug, true);
             syncFilterUi();
+        });
+        volSlider.addEventListener('click', (event) => event.stopPropagation());
+        volSlider.addEventListener('dblclick', (event) => {
+            event.stopPropagation();
+            const v = setRoomVolume(tile.slug, 100, true);
+            flashTileVolume(tile, v);
+        });
+        volSlider.addEventListener('input', () => {
+            const v = Number(volSlider.value);
+            if (v > 100) ensureAudioContext();
+            if (v > 0 && mvState.audioSlug !== tile.slug) {
+                mvState.activeSlug = tile.slug;
+                setMultiViewAudio(tile.slug, false);
+            }
+            setRoomVolume(tile.slug, v, false);
+            flashTileVolume(tile, v);
+        });
+        volSlider.addEventListener('change', () => {
+            setRoomVolume(tile.slug, Number(volSlider.value), true);
         });
         pinBtn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -7624,11 +7979,12 @@
         el.addEventListener('wheel', (event) => {
             if (mvState.audioSlug !== tile.slug) return;
             event.preventDefault();
-            const delta = event.deltaY < 0 ? 0.05 : -0.05;
-            mvState.volume = Math.min(1, Math.max(0.05, Math.round((mvState.volume + delta) * 100) / 100));
-            GM_setValue(MV_VOLUME_KEY, mvState.volume);
-            tile.video.volume = mvState.volume;
-            flashTileVolume(tile);
+            const delta = event.deltaY < 0 ? 5 : -5;
+            const curVol = getRoomFilter(tile.slug).vol;
+            const nextVol = Math.min(200, Math.max(0, curVol + delta));
+            if (nextVol > 100) ensureAudioContext();
+            setRoomVolume(tile.slug, nextVol, true);
+            flashTileVolume(tile, nextVol);
         }, { passive: false });
 
         return tile;
@@ -7668,9 +8024,15 @@
                 : (isFollowing
                     ? t('tile.unfollowTitle', { label: tile.label })
                     : t('tile.followTitle', { label: tile.label }));
-            tile.muteBtn.textContent = isAudio ? '🔊' : '🔇';
+            const tileVol = getRoomFilter(tile.slug).vol;
+            tile.muteBtn.textContent = (isAudio && tileVol > 0) ? '🔊' : '🔇';
             tile.muteBtn.title = t('tile.muteTitle');
-            tile.muteBtn.toggleAttribute('data-on', isAudio);
+            tile.muteBtn.toggleAttribute('data-on', isAudio && tileVol > 0);
+            if (document.activeElement !== tile.volSlider && tile.volSlider.value !== String(tileVol)) {
+                tile.volSlider.value = String(tileVol);
+            }
+            tile.volSlider.toggleAttribute('data-boost', tileVol > 100);
+            tile.volSlider.title = t('tile.volumeTitle', { vol: tileVol });
             tile.pinBtn.toggleAttribute('data-pinned', tile.pinned);
             tile.pinBtn.title = tile.pinned ? t('tile.unpinTitle') : t('tile.pinTitle');
             tile.focusBtn.toggleAttribute('data-on', isFocused);
@@ -7958,6 +8320,9 @@
         if (mvState.open) {
             syncMultiViewTilesUi();
         }
+        if (!mvState.open && room) {
+            syncHudButtons();
+        }
         if (document.documentElement?.hasAttribute('data-fpv-list')) {
             scheduleListFilterSync();
         }
@@ -7996,6 +8361,7 @@
                 setKnownFollowState(s, followedSet.has(s), { broadcast: false });
             }
             if (mvState.open) syncMultiViewTilesUi();
+            if (!mvState.open && room) syncHudButtons();
             return true;
         } catch {
             return false;
@@ -8020,12 +8386,13 @@
         }, 120);
     }
 
-    async function toggleFollowMultiViewTile(tile) {
-        const slug = tile?.slug;
-        const label = tile?.label || slug;
+    async function toggleFollowRoom(rawSlug, rawLabel, { tile = null } = {}) {
+        const slug = String(rawSlug || '').trim().toLowerCase();
+        const label = String(rawLabel || slug).trim() || slug;
         if (!isValidRoomSlug(slug) || followBusySlugs.has(slug)) return;
         followBusySlugs.add(slug);
-        syncMultiViewTilesUi();
+        if (mvState.open) syncMultiViewTilesUi();
+        if (!mvState.open && room) syncHudButtons();
         try {
             if (!knownFollowStates.has(slug)) {
                 const ok = await fetchFollowStatesBatch([slug]);
@@ -8091,10 +8458,10 @@
             setKnownFollowState(slug, nextFollowing, { broadcast: true });
             if (nextFollowing) {
                 if (!followedRoomsCache.some((r) => String(r?.username || '').toLowerCase() === slug)
-                    && tile.state !== 'offline') {
+                    && tile?.state !== 'offline') {
                     followedRoomsCache.push({
                         username: label,
-                        current_show: tile.state === 'private' ? 'private' : 'public',
+                        current_show: tile?.state === 'private' ? 'private' : 'public',
                         num_users: 0,
                         _origIdx: followedRoomsCache.length,
                     });
@@ -8110,8 +8477,14 @@
             showToast(t('toast.followError', { reason: err?.message || 'error' }));
         } finally {
             followBusySlugs.delete(slug);
-            syncMultiViewTilesUi();
+            if (mvState.open) syncMultiViewTilesUi();
+            if (!mvState.open && room) syncHudButtons();
         }
+    }
+
+    function toggleFollowMultiViewTile(tile) {
+        if (!tile) return;
+        return toggleFollowRoom(tile.slug, tile.label, { tile });
     }
 
     async function probeDrawerRoomStatuses() {
@@ -8853,11 +9226,50 @@
     hud.addEventListener('mouseenter', openHudPeek);
     hud.addEventListener('mouseleave', scheduleHudPeekClose);
 
+    function syncRoomVolumeUi() {
+        const showRoomControls = Boolean(shown && live?.video && room && !mvState.open);
+        roomVolWrap.hidden = !showRoomControls;
+        if (!showRoomControls) return;
+        const vol = getRoomFilter(room).vol;
+        const isMuted = Boolean(live.video.muted) || vol === 0;
+        roomMuteBtn.textContent = isMuted ? '🔇' : '🔊';
+        roomMuteBtn.title = t('hud.roomMuteTitle');
+        if (document.activeElement !== roomVolSlider && roomVolSlider.value !== String(vol)) {
+            roomVolSlider.value = String(vol);
+        }
+        roomVolSlider.toggleAttribute('data-boost', vol > 100);
+        roomVolSlider.title = t('hud.roomVolumeTitle', { vol });
+        roomVolVal.textContent = `${vol}%`;
+        roomVolVal.toggleAttribute('data-boost', vol > 100);
+        roomVolVal.title = t('filter.dblClickReset');
+    }
+
     function syncHudButtons() {
         const mvOpen = mvState.open;
         hud.toggleAttribute('data-mv-open', mvOpen);
         const remoteHost = getRemoteHost();
         const queue = loadPendingQueue();
+
+        // Single-room fullscreen Follow & Volume controls
+        const showSingleFull = Boolean(!mvOpen && room && shown);
+        roomFollowBtn.hidden = !showSingleFull;
+        if (showSingleFull) {
+            if (!knownFollowStates.has(room)) scheduleFollowStateCheck([room]);
+            const followState = knownFollowStates.get(room);
+            const isFollowing = followState === true;
+            const isBusy = followBusySlugs.has(room);
+            const label = roomDisplayName || room;
+            roomFollowBtn.toggleAttribute('data-following', isFollowing);
+            roomFollowBtn.toggleAttribute('data-follow-unknown', followState === undefined);
+            roomFollowBtn.toggleAttribute('data-busy', isBusy);
+            roomFollowBtn.setAttribute('aria-pressed', String(isFollowing));
+            roomFollowBtn.title = followState === undefined
+                ? t('tile.followLoadingTitle')
+                : (isFollowing
+                    ? t('tile.unfollowTitle', { label })
+                    : t('tile.followTitle', { label }));
+        }
+        syncRoomVolumeUi();
 
         // Single-room buttons (visible in a room when Multi-View is NOT open here)
         sendMvBtn.hidden = mvOpen || !room;
@@ -8923,6 +9335,50 @@
             ? t('hud.fullPageExitTitle')
             : t('hud.fullPageEnterTitle');
     }
+
+    roomFollowBtn.addEventListener('click', () => {
+        if (!room || mvState.open) return;
+        toggleFollowRoom(room, roomDisplayName || room);
+    });
+    roomMuteBtn.addEventListener('click', () => {
+        if (!live?.video || !room || mvState.open) return;
+        const curVol = getRoomFilter(room).vol;
+        const willUnmute = live.video.muted || curVol === 0;
+        if (willUnmute) {
+            if (curVol === 0) setRoomVolume(room, 50, false);
+            live.video.muted = false;
+            applyAudioFilter(live.video, room, { fromUserGesture: true });
+        } else {
+            live.video.muted = true;
+        }
+        syncRoomVolumeUi();
+    });
+    roomVolSlider.addEventListener('input', () => {
+        if (!room || mvState.open) return;
+        const v = Number(roomVolSlider.value);
+        if (v > 100) ensureAudioContext();
+        if (v > 0 && live?.video?.muted) live.video.muted = false;
+        setRoomVolume(room, v, false);
+    });
+    roomVolSlider.addEventListener('change', () => {
+        if (!room || mvState.open) return;
+        setRoomVolume(room, Number(roomVolSlider.value), true);
+    });
+    const resetRoomVol = () => {
+        if (!room || mvState.open) return;
+        setRoomVolume(room, 100, true);
+    };
+    roomVolSlider.addEventListener('dblclick', resetRoomVol);
+    roomVolVal.addEventListener('dblclick', resetRoomVol);
+    roomVolWrap.addEventListener('wheel', (event) => {
+        if (!room || mvState.open) return;
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? 5 : -5;
+        const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
+        if (nextVol > 100) ensureAudioContext();
+        if (nextVol > 0 && live?.video?.muted) live.video.muted = false;
+        setRoomVolume(room, nextVol, true);
+    }, { passive: false });
 
     sendMvBtn.addEventListener('click', () => {
         if (!room) return;
@@ -9744,7 +10200,7 @@
                 videoStyle: saveStyle(video, VIDEO_SAVE_PROPS),
             };
             container.setAttribute(ATTRIBUTE, '');
-            video.controls = true;
+            video.controls = false;
             syncObservers();
         }
         if (shown) enforceLayout();
@@ -9924,6 +10380,24 @@
             lastInput = performance.now();
         }, true);
     }
+
+    document.addEventListener('volumechange', ({ target }) => {
+        if (shown && live?.video && target === live.video && !mvState.open) {
+            syncRoomVolumeUi();
+        }
+    }, true);
+
+    document.addEventListener('wheel', (event) => {
+        if (!shown || !live?.video || !room || mvState.open) return;
+        if (hud.contains(event.target) || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
+        if (!isOnVideo(event, live.video)) return;
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? 5 : -5;
+        const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
+        if (nextVol > 100) ensureAudioContext();
+        if (nextVol > 0 && live.video.muted) live.video.muted = false;
+        setRoomVolume(room, nextVol, true);
+    }, { passive: false });
 
     document.addEventListener('play', ({ target }) => {
         if (target !== live?.video) return;
