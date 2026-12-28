@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.8.0
+// @version      1.8.1
 // @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -7372,10 +7372,10 @@
 
         const bar = document.createElement('div');
         bar.className = 'fpv-mv-bar';
-        bar.draggable = true;
 
         const titleWrap = document.createElement('div');
         titleWrap.className = 'fpv-mv-title-wrap';
+        titleWrap.draggable = true;
         const gripEl = document.createElement('span');
         gripEl.className = 'fpv-mv-grip';
         gripEl.textContent = '⋮⋮';
@@ -7420,10 +7420,12 @@
 
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
+        actions.draggable = false;
 
         const followBtn = document.createElement('button');
         followBtn.className = 'fpv-mv-tbtn fpv-mv-follow-btn';
         followBtn.type = 'button';
+        followBtn.draggable = false;
         followBtn.title = t('tile.followLoadingTitle');
         const followSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         followSvg.setAttribute('viewBox', '0 0 24 24');
@@ -7477,6 +7479,7 @@
             label: safeLabel,
             el,
             bar,
+            titleWrap,
             video,
             statusEl,
             gripEl,
@@ -7583,8 +7586,8 @@
         });
         linkEl.addEventListener('click', (event) => event.stopPropagation());
 
-        bar.addEventListener('dragstart', (event) => {
-            if (mvState.layout === 'solo' || event.target.closest('button')) {
+        titleWrap.addEventListener('dragstart', (event) => {
+            if (mvState.layout === 'solo') {
                 event.preventDefault();
                 return;
             }
@@ -7596,7 +7599,7 @@
             } catch {}
             tile.el.setAttribute('data-dragging', '');
         });
-        bar.addEventListener('dragend', () => {
+        titleWrap.addEventListener('dragend', () => {
             draggedTileSlug = null;
             for (const t of mvState.tiles) {
                 t.el.removeAttribute('data-dragging');
@@ -7642,7 +7645,7 @@
             const isSolo = isSoloLayout && tile.slug === mvState.focusedSlug;
             const isCenterRow = mvState.layout === 'grid' && count === 3 && i === 2;
             tile.el.style.order = String(i);
-            tile.bar.draggable = !isSoloLayout;
+            tile.titleWrap.draggable = !isSoloLayout;
             tile.el.toggleAttribute('data-unmuted', isAudio);
             tile.el.toggleAttribute('data-active', isActive);
             tile.el.toggleAttribute('data-focused', isFocused);
@@ -8025,7 +8028,26 @@
         syncMultiViewTilesUi();
         try {
             if (!knownFollowStates.has(slug)) {
-                await fetchFollowStatesBatch([slug]);
+                const ok = await fetchFollowStatesBatch([slug]);
+                if (!ok && !knownFollowStates.has(slug)) {
+                    const chk = await fetchWithTimeout(`/follow/is_following/${encodeURIComponent(slug)}/`, {
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                        redirect: 'manual',
+                        cache: 'no-store',
+                    }, FETCH_TIMEOUT_MS).catch(() => null);
+                    if (chk?.type === 'opaqueredirect' || chk?.status === 401) {
+                        followLoggedOut = true;
+                        showToast(t('toast.followLoginRequired'));
+                        return;
+                    }
+                    if (chk?.ok) {
+                        const j = await chk.json().catch(() => null);
+                        if (typeof j?.following === 'boolean') {
+                            setKnownFollowState(slug, j.following, { broadcast: false });
+                        }
+                    }
+                }
                 if (!knownFollowStates.has(slug) && followLoggedOut) {
                     showToast(t('toast.followLoginRequired'));
                     return;
@@ -8037,19 +8059,22 @@
                 return;
             }
             const targetFollow = knownFollowStates.get(slug) !== true;
-            const endpoint = `/follow/${targetFollow ? 'follow' : 'unfollow'}/${encodeURIComponent(slug)}/?redirect=error`;
-            const body = new FormData();
-            body.append('location', 'Bio');
+            const endpoint = `/follow/${targetFollow ? 'follow' : 'unfollow'}/${encodeURIComponent(slug)}/`;
+            const body = new URLSearchParams({
+                location: 'FollowButton',
+                csrfmiddlewaretoken: csrf,
+            });
             const resp = await fetchWithTimeout(endpoint, {
                 method: 'POST',
                 credentials: 'same-origin',
+                redirect: 'manual',
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-CSRFToken': csrf,
                 },
                 body,
             }, FETCH_TIMEOUT_MS);
-            if (resp.status === 401 || resp.status === 403) {
+            if (resp.type === 'opaqueredirect' || resp.status === 401) {
                 followLoggedOut = true;
                 showToast(t('toast.followLoginRequired'));
                 return;
@@ -8058,10 +8083,24 @@
                 throw new Error(`HTTP ${resp.status}`);
             }
             const data = await resp.json().catch(() => null);
-            const nextFollowing = typeof data?.following === 'boolean' ? data.following : targetFollow;
+            if (!data || typeof data.following !== 'boolean' || data.error) {
+                throw new Error(data?.error || 'unexpected response');
+            }
+            const nextFollowing = data.following;
             followLoggedOut = false;
             setKnownFollowState(slug, nextFollowing, { broadcast: true });
             if (nextFollowing) {
+                if (!followedRoomsCache.some((r) => String(r?.username || '').toLowerCase() === slug)
+                    && tile.state !== 'offline') {
+                    followedRoomsCache.push({
+                        username: label,
+                        current_show: tile.state === 'private' ? 'private' : 'public',
+                        num_users: 0,
+                        _origIdx: followedRoomsCache.length,
+                    });
+                    sortFollowedRoomsInPlace();
+                    if (mvState.open && mvState.drawerOpen) scheduleMvDrawerRender();
+                }
                 fetchFollowedOnlineRooms(false).catch(() => {});
             }
             showToast(nextFollowing
