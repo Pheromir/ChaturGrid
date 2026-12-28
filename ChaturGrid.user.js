@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.6.0
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.7.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -61,6 +61,13 @@
             'extra.hideFollowedDisabledTitle': 'Inactive on the Followed Cams page',
             'extra.hideInMv': 'Hide cams in Multi-View',
             'extra.hideInMvTitle': 'Hide rooms already active or queued in Multi-View',
+            'extra.genderLabel': 'Gender',
+            'gender.f': 'Women',
+            'gender.m': 'Men',
+            'gender.c': 'Couples',
+            'gender.t': 'Trans',
+            'gender.itemTitle': 'Uncheck to hide {label} cams',
+            'gender.disabledTitle': 'Automatically disabled on gender-specific pages',
             'extra.viewersLabel': 'Viewers',
             'extra.viewersMinPh': 'Min',
             'extra.viewersMaxPh': 'Max',
@@ -221,6 +228,10 @@
             'toast.arDisabled': 'Auto-Replace disabled',
             'toast.pinned': '📌 {label} pinned (protected from Auto-Replace)',
             'toast.unpinned': 'Unpinned {label}',
+            'toast.followed': '♥ Following {label}',
+            'toast.unfollowed': '♡ Unfollowed {label}',
+            'toast.followLoginRequired': 'Sign in on Chaturbate to follow or unfollow rooms',
+            'toast.followError': 'Follow action failed ({reason})',
             'toast.mvClosedUndoSingle': 'Multi-View closed (1 cam) – press Back to restore',
             'toast.mvClosedUndo': 'Multi-View closed ({count} cams) – press Back to restore',
 
@@ -262,6 +273,9 @@
             'tile.prevTitle': 'Previous cam (←)',
             'tile.nextTitle': 'Next cam (→)',
             'tile.openRoomTitle': 'Open room in new tab',
+            'tile.followTitle': 'Follow {label}',
+            'tile.unfollowTitle': 'Unfollow {label}',
+            'tile.followLoadingTitle': 'Checking follow status…',
             'tile.pinTitle': 'Pin tile (protect from Auto-Replace)',
             'tile.unpinTitle': 'Pinned (protected from Auto-Replace) – click to unpin',
             'tile.muteTitle': 'Toggle audio for this tile',
@@ -330,6 +344,13 @@
             'extra.hideFollowedDisabledTitle': 'Auf der Seite „Gefolgte Cams“ inaktiv',
             'extra.hideInMv': 'Bereits in Multi-View ausblenden',
             'extra.hideInMvTitle': 'Räume ausblenden, die bereits in Multi-View aktiv oder vorgemerkt sind',
+            'extra.genderLabel': 'Geschlecht',
+            'gender.f': 'Frauen',
+            'gender.m': 'Männer',
+            'gender.c': 'Paare',
+            'gender.t': 'Trans',
+            'gender.itemTitle': 'Abwählen, um {label}-Cams auszublenden',
+            'gender.disabledTitle': 'Auf geschlechtsspezifischen Seiten automatisch deaktiviert',
             'extra.viewersLabel': 'Zuschauer',
             'extra.viewersMinPh': 'Min',
             'extra.viewersMaxPh': 'Max',
@@ -490,6 +511,10 @@
             'toast.arDisabled': 'Auto-Replace deaktiviert',
             'toast.pinned': '📌 {label} angepinnt (vor Auto-Replace geschützt)',
             'toast.unpinned': 'Pin für {label} gelöst',
+            'toast.followed': '♥ Du folgst jetzt {label}',
+            'toast.unfollowed': '♡ {label} entfolgt',
+            'toast.followLoginRequired': 'Bitte auf Chaturbate anmelden, um Räumen zu folgen',
+            'toast.followError': 'Follow-Aktion fehlgeschlagen ({reason})',
             'toast.mvClosedUndoSingle': 'Multi-View geschlossen (1 Cam) – „Zurück“ stellt wieder her',
             'toast.mvClosedUndo': 'Multi-View geschlossen ({count} Cams) – „Zurück“ stellt wieder her',
 
@@ -531,6 +556,9 @@
             'tile.prevTitle': 'Vorherige Cam (←)',
             'tile.nextTitle': 'Nächste Cam (→)',
             'tile.openRoomTitle': 'Raum in neuem Tab öffnen',
+            'tile.followTitle': '{label} folgen',
+            'tile.unfollowTitle': '{label} nicht mehr folgen',
+            'tile.followLoadingTitle': 'Prüfe Follow-Status…',
             'tile.pinTitle': 'Kachel anpinnen (vor Auto-Replace schützen)',
             'tile.unpinTitle': 'Angepinnt (vor Auto-Replace geschützt) – zum Lösen klicken',
             'tile.muteTitle': 'Ton für diese Kachel umschalten',
@@ -605,6 +633,7 @@
     const CARD_WIDTH_STEP = 10;
     const CARD_WIDTH_KEY = 'cardWidth';
     const HIDDEN_BADGES_KEY = 'hiddenRoomBadges';
+    const HIDDEN_GENDERS_KEY = 'hiddenRoomGenders';
     const EXCLUDED_KEYWORDS_KEY = 'excludedRoomKeywords';
     const MIN_VIEWERS_KEY = 'filterMinViewers';
     const MAX_VIEWERS_KEY = 'filterMaxViewers';
@@ -650,6 +679,13 @@
         },
     ];
     const VALID_BADGE_IDS = new Set(ROOM_STATUS_BADGES.map((b) => b.id));
+    const ROOM_GENDERS = [
+        { id: 'f', labelKey: 'gender.f', color: '#e91e8c' },
+        { id: 'm', labelKey: 'gender.m', color: '#2b82d9' },
+        { id: 'c', labelKey: 'gender.c', color: '#e07b1a' },
+        { id: 't', labelKey: 'gender.t', color: '#8b46d6' },
+    ];
+    const VALID_GENDER_IDS = new Set(ROOM_GENDERS.map((g) => g.id));
     const VIDEO_FILTERS_KEY = 'roomVideoFilters';
     const ROOM_UID_MAP_KEY = 'roomUidBySlug';
     const MAX_UID_CACHE_ENTRIES = 1000;
@@ -988,6 +1024,34 @@
         }
         .darkmode #fpv-extra-filter-section .fpv-ef-sublabel {
             color: #a3b3c4;
+        }
+        #fpv-extra-filter-section .fpv-ef-gender-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 5px;
+        }
+        #fpv-extra-filter-section .fpv-ef-gender-grid .fpv-bf-item {
+            padding: 4px 6px;
+            gap: 5px;
+        }
+        #fpv-extra-filter-section .fpv-ef-gender-grid .fpv-bf-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        #fpv-extra-filter-section .fpv-ef-gender-grid .fpv-bf-item[data-hidden-gender] {
+            opacity: 0.58;
+            background: transparent;
+            border-style: dashed;
+        }
+        #fpv-extra-filter-section .fpv-ef-gender-grid .fpv-bf-item[data-hidden-gender] .fpv-bf-name {
+            text-decoration: line-through;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-gender-grid .fpv-bf-item[data-hidden-gender] {
+            background: transparent;
+            border-color: rgba(45, 62, 80, 0.85);
+            color: #8c9aab;
         }
         #fpv-extra-filter-section .fpv-ef-range {
             display: flex;
@@ -2417,6 +2481,32 @@
             background: rgba(164, 110, 18, 0.88);
             color: #fff;
         }
+        .fpv-mv-tbtn.fpv-mv-follow-btn svg {
+            width: 14px;
+            height: 14px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.9;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            pointer-events: none;
+        }
+        .fpv-mv-tbtn.fpv-mv-follow-btn[data-following] {
+            border-color: rgba(244, 63, 94, 0.72);
+            background: rgba(190, 24, 68, 0.84);
+            color: #fff;
+        }
+        .fpv-mv-tbtn.fpv-mv-follow-btn[data-following] svg {
+            fill: #ff5c7c;
+            stroke: #fff;
+        }
+        .fpv-mv-tbtn.fpv-mv-follow-btn[data-follow-unknown] {
+            opacity: 0.72;
+        }
+        .fpv-mv-tbtn.fpv-mv-follow-btn[data-busy] {
+            opacity: 0.5;
+            pointer-events: none;
+        }
         .fpv-mv-status {
             position: absolute;
             inset: 0;
@@ -2733,6 +2823,35 @@
     let onLiveRoomStatusChanged = null;
     let broadcastLiveRoomStatus = null;
 
+    const knownFollowStates = new Map(); // slug -> boolean (true = following, false = not following)
+    const followBusySlugs = new Set();
+    let knownFollowVersion = 0;
+    let followLoggedOut = false;
+    let onFollowStatesChanged = null;
+    let broadcastFollowState = null;
+
+    function setKnownFollowState(roomSlug, following, { broadcast = false } = {}) {
+        const cleanSlug = String(roomSlug || '').trim().toLowerCase();
+        if (!isValidRoomSlug(cleanSlug) || typeof following !== 'boolean') return false;
+        const prev = knownFollowStates.get(cleanSlug);
+        knownFollowStates.set(cleanSlug, following);
+        if (knownFollowStates.size > 1000) {
+            const oldest = knownFollowStates.keys().next().value;
+            if (oldest) knownFollowStates.delete(oldest);
+        }
+        if (prev !== following) {
+            knownFollowVersion += 1;
+            if (typeof onFollowStatesChanged === 'function') {
+                onFollowStatesChanged(cleanSlug, following);
+            }
+            if (broadcast && typeof broadcastFollowState === 'function') {
+                broadcastFollowState(cleanSlug, following);
+            }
+            return true;
+        }
+        return false;
+    }
+
     function recordLiveRoomStatus(roomSlug, rawStatus, { broadcast = true } = {}) {
         const cleanSlug = String(roomSlug || '').trim().toLowerCase();
         const status = String(rawStatus || '').trim().toLowerCase();
@@ -2997,6 +3116,19 @@
 
     let hiddenRoomBadges = parseHiddenBadges(GM_getValue(HIDDEN_BADGES_KEY, []));
 
+    function parseHiddenGenders(raw) {
+        const out = new Set();
+        if (Array.isArray(raw)) {
+            for (const item of raw) {
+                const id = String(item || '').trim().toLowerCase();
+                if (VALID_GENDER_IDS.has(id)) out.add(id);
+            }
+        }
+        return out;
+    }
+
+    let hiddenRoomGenders = parseHiddenGenders(GM_getValue(HIDDEN_GENDERS_KEY, []));
+
     function parseExcludedKeywords(raw) {
         const seen = new Set();
         const out = [];
@@ -3111,11 +3243,13 @@
     extraFilterResetBtn.title = t('extra.resetTitle');
     extraFilterResetBtn.hidden = true;
     extraFilterResetBtn.addEventListener('click', () => {
+        hiddenRoomGenders = new Set();
         excludedRoomKeywords = [];
         filterMinViewers = null;
         filterMaxViewers = null;
         filterHideFollowed = false;
         filterHideInMv = false;
+        GM_setValue(HIDDEN_GENDERS_KEY, []);
         GM_setValue(EXCLUDED_KEYWORDS_KEY, []);
         GM_setValue(MIN_VIEWERS_KEY, null);
         GM_setValue(MAX_VIEWERS_KEY, null);
@@ -3158,6 +3292,52 @@
         applyListCardFilters();
     });
     extraToggleList.append(hideFollowedToggle.row, hideInMvToggle.row);
+
+    // Gender Filter group (auto-disabled on dedicated gender pages like /female-cams/ or /tag/.../female/)
+    const genderGroup = document.createElement('div');
+    genderGroup.className = 'fpv-ef-group';
+    const genderSublabel = document.createElement('span');
+    genderSublabel.className = 'fpv-ef-sublabel';
+    const genderGrid = document.createElement('div');
+    genderGrid.className = 'fpv-ef-gender-grid';
+    const genderRowMap = new Map();
+
+    for (const gender of ROOM_GENDERS) {
+        const row = document.createElement('label');
+        row.className = 'fpv-bf-item';
+        row.dataset.genderId = gender.id;
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'fpv-bf-cb';
+        cb.checked = !hiddenRoomGenders.has(gender.id);
+
+        const dot = document.createElement('span');
+        dot.className = 'fpv-bf-dot';
+        dot.style.backgroundColor = gender.color;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'fpv-bf-name';
+        nameEl.textContent = t(gender.labelKey);
+
+        const countEl = document.createElement('span');
+        countEl.className = 'fpv-bf-count';
+        countEl.textContent = '0';
+
+        cb.addEventListener('change', () => {
+            const latest = parseHiddenGenders(GM_getValue(HIDDEN_GENDERS_KEY, []));
+            if (cb.checked) latest.delete(gender.id);
+            else latest.add(gender.id);
+            hiddenRoomGenders = latest;
+            GM_setValue(HIDDEN_GENDERS_KEY, [...latest].sort());
+            applyListCardFilters();
+        });
+
+        row.append(cb, dot, nameEl, countEl);
+        genderGrid.append(row);
+        genderRowMap.set(gender.id, { row, cb, nameEl, countEl, gender });
+    }
+    genderGroup.append(genderSublabel, genderGrid);
 
     // Viewers Min / Max group
     const viewersGroup = document.createElement('div');
@@ -3254,14 +3434,68 @@
     extraFilterSummary.className = 'fpv-bf-summary';
     extraFilterSummary.hidden = true;
 
-    extraFilterSection.append(extraFilterHdr, extraToggleList, viewersGroup, excludeKwGroup, extraFilterSummary);
+    extraFilterSection.append(extraFilterHdr, extraToggleList, genderGroup, viewersGroup, excludeKwGroup, extraFilterSummary);
 
     function hasAnyExtraFilterActive() {
-        return excludedRoomKeywords.length > 0
+        return hiddenRoomGenders.size > 0
+            || excludedRoomKeywords.length > 0
             || filterMinViewers !== null
             || filterMaxViewers !== null
             || filterHideFollowed
             || filterHideInMv;
+    }
+
+    function normalizeGenderSymbol(raw) {
+        const s = String(raw || '').trim().toLowerCase();
+        if (s === 'f' || s === 'female') return 'f';
+        if (s === 'm' || s === 'male') return 'm';
+        if (s === 'c' || s === 'couple' || s === 'couples') return 'c';
+        if (s === 't' || s === 's' || s === 'trans' || s === 'tf' || s === 'tm' || s === 'tn') return 't';
+        return null;
+    }
+
+    function detectPageGenderRestriction() {
+        let pathname = location.pathname || '/';
+        if (/^\/[a-z]{2}\//i.test(pathname)) pathname = pathname.slice(3);
+        const segments = pathname.split('/').filter(Boolean);
+        // /female-cams/... /male-cams/... /couple-cams/... /trans-cams/...
+        if (segments.length > 0) {
+            const first = segments[0].toLowerCase();
+            if (first.endsWith('-cams')) {
+                const firstGender = normalizeGenderSymbol(first.slice(0, -5));
+                if (firstGender) return firstGender;
+            }
+        }
+        // /tag/<tag>/ (e.g. /tag/trans/ or /tag/couple/) is a tag filter, not a gender sub-tab
+        const isBareTagPath = segments.length === 2 && segments[0].toLowerCase() === 'tag';
+        if (!isBareTagPath && segments.length > 0) {
+            const last = segments[segments.length - 1].toLowerCase();
+            const base = last.endsWith('-cams') ? last.slice(0, -5) : last;
+            const pathGender = normalizeGenderSymbol(base);
+            if (pathGender) return pathGender;
+        }
+        if (location.search) {
+            const params = new URLSearchParams(location.search);
+            for (const key of ['gender', 'genders', 'g']) {
+                const val = params.get(key);
+                if (!val) continue;
+                const tokens = val.split(/[,+\s]+/).map(normalizeGenderSymbol).filter(Boolean);
+                if (tokens.length > 0) return 'query';
+            }
+        }
+        return null;
+    }
+
+    function detectCardGender(card, stateRoom) {
+        const gEl = card.querySelector('[data-testid="room-card-gender"], .age_gender_container .gender');
+        if (gEl) {
+            const cl = gEl.classList;
+            if (cl.contains('genderf')) return 'f';
+            if (cl.contains('genderm')) return 'm';
+            if (cl.contains('genderc')) return 'c';
+            if (cl.contains('genders') || cl.contains('gendert')) return 't';
+        }
+        return normalizeGenderSymbol(stateRoom?.gender);
     }
 
     function parseDomCardViewers(card) {
@@ -3357,6 +3591,7 @@
 
     function syncListFilterUis({ skipInputSync = false, force = false } = {}) {
         const isFollowedPage = FOLLOWED_ONLINE_PATH.test(location.pathname);
+        const isGenderRestrictedPage = detectPageGenderRestriction() !== null;
         const cards = document.querySelectorAll('#roomlist_root .RoomCardGrid > .RoomCard');
         const stateBySlug = getCachedStateBySlug();
         const firstSlug = cards[0]?.querySelector('.RoomCardThumbnail[data-room]')?.dataset.room || '';
@@ -3370,6 +3605,7 @@
             lastSlug,
             activeLocale(),
             [...hiddenRoomBadges].sort().join(','),
+            [...hiddenRoomGenders].sort().join(','),
             excludedRoomKeywords.join(','),
             filterMinViewers ?? '',
             filterMaxViewers ?? '',
@@ -3379,6 +3615,7 @@
             mvCardBadgeSig,
             cachedStateVersion,
             liveRoomStatusVersion,
+            knownFollowVersion,
         ].join('|');
         if (!force && filterSig === listFilterLastSig) return;
         listFilterLastSig = filterSig;
@@ -3401,6 +3638,8 @@
 
         const badgeCounts = Object.create(null);
         for (const badge of ROOM_STATUS_BADGES) badgeCounts[badge.id] = 0;
+        const genderCounts = Object.create(null);
+        for (const g of ROOM_GENDERS) genderCounts[g.id] = 0;
 
         let badgeHiddenTotal = 0;
         let extraHiddenTotal = 0;
@@ -3410,6 +3649,7 @@
         const needKeywordCheck = parsedKwRules.length > 0;
         const needViewerCheck = filterMinViewers !== null || filterMaxViewers !== null;
         const applyFollowedFilter = filterHideFollowed && !isFollowedPage;
+        const applyGenderFilter = !isGenderRestrictedPage && hiddenRoomGenders.size > 0;
 
         for (const card of cards) {
             const thumb = card.querySelector('.RoomCardThumbnail[data-room]');
@@ -3454,14 +3694,25 @@
             const isInMv = Boolean(thumb?.hasAttribute('data-fpv-mv-badge'));
             if (isInMv) inMvOnPage += 1;
 
-            const isFollowed = Boolean(stateRoom?.is_following === true || (slug && followedCacheSet.has(slug)));
+            const knownFollow = slug && knownFollowStates.has(slug) ? knownFollowStates.get(slug) : null;
+            const isFollowed = knownFollow !== null
+                ? knownFollow
+                : Boolean(stateRoom?.is_following === true || (slug && followedCacheSet.has(slug)));
             if (isFollowed) followedOnPage += 1;
+
+            const cardGender = detectCardGender(card, stateRoom);
+            if (cardGender && Object.hasOwn(genderCounts, cardGender)) {
+                genderCounts[cardGender] += 1;
+            }
 
             let hiddenByExtra = false;
             if (filterHideInMv && isInMv) {
                 hiddenByExtra = true;
             }
             if (!hiddenByExtra && applyFollowedFilter && isFollowed) {
+                hiddenByExtra = true;
+            }
+            if (!hiddenByExtra && applyGenderFilter && cardGender && hiddenRoomGenders.has(cardGender)) {
                 hiddenByExtra = true;
             }
             if (!hiddenByExtra && needViewerCheck) {
@@ -3546,6 +3797,21 @@
         setAttr(hideInMvToggle.row, 'data-active-filter', filterHideInMv);
         setAttr(hideInMvToggle.row, 'title', t('extra.hideInMvTitle'));
         setText(hideInMvToggle.countEl, String(inMvOnPage));
+
+        setText(genderSublabel, t('extra.genderLabel'));
+        for (const { row, cb, nameEl, countEl, gender } of genderRowMap.values()) {
+            const label = t(gender.labelKey);
+            const isHidden = hiddenRoomGenders.has(gender.id);
+            if (cb.checked !== !isHidden) cb.checked = !isHidden;
+            if (cb.disabled !== isGenderRestrictedPage) cb.disabled = isGenderRestrictedPage;
+            setAttr(row, 'data-disabled', isGenderRestrictedPage);
+            setAttr(row, 'data-hidden-gender', !isGenderRestrictedPage && isHidden);
+            setAttr(row, 'title', isGenderRestrictedPage
+                ? t('gender.disabledTitle')
+                : t('gender.itemTitle', { label }));
+            setText(nameEl, label);
+            setText(countEl, String(genderCounts[gender.id]));
+        }
 
         setText(viewersSublabel, t('extra.viewersLabel'));
         setAttr(minViewersInput, 'placeholder', t('extra.viewersMinPh'));
@@ -4876,6 +5142,7 @@
             uiLocale: uiLocalePref,
             cardWidth,
             hiddenRoomBadges: [...hiddenRoomBadges].sort(),
+            hiddenRoomGenders: [...hiddenRoomGenders].sort(),
             excludedRoomKeywords: [...excludedRoomKeywords],
             filterMinViewers,
             filterMaxViewers,
@@ -4965,6 +5232,10 @@
         if (Array.isArray(parsed.hiddenRoomBadges)) {
             hiddenRoomBadges = parseHiddenBadges(parsed.hiddenRoomBadges.slice(0, 32));
             GM_setValue(HIDDEN_BADGES_KEY, [...hiddenRoomBadges].sort());
+        }
+        if (Array.isArray(parsed.hiddenRoomGenders)) {
+            hiddenRoomGenders = parseHiddenGenders(parsed.hiddenRoomGenders.slice(0, 16));
+            GM_setValue(HIDDEN_GENDERS_KEY, [...hiddenRoomGenders].sort());
         }
         if (Array.isArray(parsed.excludedRoomKeywords)) {
             excludedRoomKeywords = parseExcludedKeywords(parsed.excludedRoomKeywords.slice(0, MAX_EXCLUDED_KEYWORDS));
@@ -5728,6 +5999,19 @@
         } catch {}
     };
 
+    broadcastFollowState = (slug, following) => {
+        if (!mvChannel) return;
+        try {
+            mvChannel.postMessage({
+                type: 'follow-state',
+                sender: TAB_ID,
+                id: `${TAB_ID}:fl:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
+                slug,
+                following: Boolean(following),
+            });
+        } catch {}
+    };
+
     function handleBusMessage(msg) {
         if (!msg || typeof msg !== 'object' || !msg.id || msg.sender === TAB_ID) return;
         if (seenBusIds.has(msg.id)) return;
@@ -5739,6 +6023,10 @@
 
         if (msg.type === 'room-live-status' && isValidRoomSlug(msg.slug) && typeof msg.status === 'string') {
             recordLiveRoomStatus(msg.slug, msg.status, { broadcast: false });
+            return;
+        }
+        if (msg.type === 'follow-state' && isValidRoomSlug(msg.slug) && typeof msg.following === 'boolean') {
+            setKnownFollowState(msg.slug, msg.following, { broadcast: false });
             return;
         }
         if (msg.type === 'discover-tabs') {
@@ -5857,6 +6145,11 @@
         GM_addValueChangeListener(HIDDEN_BADGES_KEY, (_name, _oldVal, newVal, remote) => {
             if (!remote) return;
             hiddenRoomBadges = parseHiddenBadges(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(HIDDEN_GENDERS_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            hiddenRoomGenders = parseHiddenGenders(newVal);
             applyListCardFilters();
         });
         GM_addValueChangeListener(EXCLUDED_KEYWORDS_KEY, (_name, _oldVal, newVal, remote) => {
@@ -6827,6 +7120,18 @@
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
 
+        const followBtn = document.createElement('button');
+        followBtn.className = 'fpv-mv-tbtn fpv-mv-follow-btn';
+        followBtn.type = 'button';
+        followBtn.title = t('tile.followLoadingTitle');
+        const followSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        followSvg.setAttribute('viewBox', '0 0 24 24');
+        followSvg.setAttribute('aria-hidden', 'true');
+        const followPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        followPath.setAttribute('d', 'M12 20.4l-1.35-1.23C5.6 14.6 2.5 11.78 2.5 8.35 2.5 5.56 4.7 3.5 7.45 3.5c1.62 0 3.18.76 4.2 1.96l.35.42.35-.42C13.37 4.26 14.93 3.5 16.55 3.5 19.3 3.5 21.5 5.56 21.5 8.35c0 3.43-3.1 6.25-8.15 10.82L12 20.4z');
+        followSvg.append(followPath);
+        followBtn.append(followSvg);
+
         const muteBtn = document.createElement('button');
         muteBtn.className = 'fpv-mv-tbtn';
         muteBtn.type = 'button';
@@ -6862,7 +7167,7 @@
         closeBtn.textContent = '✕';
         closeBtn.title = t('tile.closeTitle');
 
-        actions.append(muteBtn, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
+        actions.append(followBtn, muteBtn, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
         el.append(video, statusEl, bar);
 
@@ -6879,6 +7184,7 @@
             nextBtn,
             soloNav,
             soloPosEl,
+            followBtn,
             muteBtn,
             pinBtn,
             focusBtn,
@@ -6932,6 +7238,10 @@
         nextBtn.addEventListener('click', (event) => {
             event.stopPropagation();
             stepMultiViewSolo(1);
+        });
+        followBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            toggleFollowMultiViewTile(tile);
         });
         muteBtn.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -7042,6 +7352,18 @@
             tile.linkEl.title = t('tile.openRoomTitle');
             tile.prevBtn.title = t('tile.prevTitle');
             tile.nextBtn.title = t('tile.nextTitle');
+            const followState = knownFollowStates.get(tile.slug);
+            const isFollowing = followState === true;
+            const isFollowBusy = followBusySlugs.has(tile.slug);
+            tile.followBtn.toggleAttribute('data-following', isFollowing);
+            tile.followBtn.toggleAttribute('data-follow-unknown', followState === undefined);
+            tile.followBtn.toggleAttribute('data-busy', isFollowBusy);
+            tile.followBtn.setAttribute('aria-pressed', String(isFollowing));
+            tile.followBtn.title = followState === undefined
+                ? t('tile.followLoadingTitle')
+                : (isFollowing
+                    ? t('tile.unfollowTitle', { label: tile.label })
+                    : t('tile.followTitle', { label: tile.label }));
             tile.muteBtn.textContent = isAudio ? '🔊' : '🔇';
             tile.muteBtn.title = t('tile.muteTitle');
             tile.muteBtn.toggleAttribute('data-on', isAudio);
@@ -7172,6 +7494,7 @@
         syncMultiViewStage();
         syncFilterUi();
         connectTileStream(tile);
+        scheduleFollowStateCheck([cleanSlug]);
         return true;
     }
 
@@ -7202,6 +7525,7 @@
         syncMultiViewStage();
         syncFilterUi();
         connectTileStream(newTile);
+        scheduleFollowStateCheck([cleanNew]);
         return true;
     }
 
@@ -7319,6 +7643,137 @@
         }
     };
 
+    onFollowStatesChanged = (changedSlug, following) => {
+        if (!following && changedSlug) {
+            const beforeLen = followedRoomsCache.length;
+            followedRoomsCache = followedRoomsCache.filter((r) => String(r?.username || '').toLowerCase() !== changedSlug);
+            if (followedRoomsCache.length !== beforeLen && mvState.open && mvState.drawerOpen) {
+                scheduleMvDrawerRender();
+            }
+        }
+        if (mvState.open) {
+            syncMultiViewTilesUi();
+        }
+        if (document.documentElement?.hasAttribute('data-fpv-list')) {
+            scheduleListFilterSync();
+        }
+    };
+
+    let followCheckTimer = 0;
+    const pendingFollowCheckSlugs = new Set();
+
+    async function fetchFollowStatesBatch(slugs) {
+        const list = [...new Set(
+            (Array.isArray(slugs) ? slugs : [])
+                .map((s) => String(s || '').trim().toLowerCase())
+                .filter(isValidRoomSlug)
+        )].slice(0, 50);
+        if (!list.length) return false;
+        try {
+            const resp = await fetchWithTimeout(
+                `/api/ts/follow/followed_usernames/?usernames=${encodeURIComponent(list.join(','))}`,
+                {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                },
+                FETCH_TIMEOUT_MS
+            );
+            if (resp.status === 401 || resp.status === 403) {
+                followLoggedOut = true;
+                return false;
+            }
+            if (!resp.ok) return false;
+            const data = await resp.json();
+            if (!Array.isArray(data?.followed_usernames)) return false;
+            followLoggedOut = false;
+            const followedSet = new Set(data.followed_usernames.map((u) => String(u || '').trim().toLowerCase()));
+            for (const s of list) {
+                setKnownFollowState(s, followedSet.has(s), { broadcast: false });
+            }
+            if (mvState.open) syncMultiViewTilesUi();
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function scheduleFollowStateCheck(slugs, { force = false } = {}) {
+        let added = false;
+        for (const raw of (Array.isArray(slugs) ? slugs : [])) {
+            const clean = String(raw || '').trim().toLowerCase();
+            if (!isValidRoomSlug(clean)) continue;
+            if (!force && knownFollowStates.has(clean)) continue;
+            pendingFollowCheckSlugs.add(clean);
+            added = true;
+        }
+        if (!added || followCheckTimer) return;
+        followCheckTimer = setTimeout(() => {
+            followCheckTimer = 0;
+            const batch = [...pendingFollowCheckSlugs];
+            pendingFollowCheckSlugs.clear();
+            if (batch.length) fetchFollowStatesBatch(batch);
+        }, 120);
+    }
+
+    async function toggleFollowMultiViewTile(tile) {
+        const slug = tile?.slug;
+        const label = tile?.label || slug;
+        if (!isValidRoomSlug(slug) || followBusySlugs.has(slug)) return;
+        followBusySlugs.add(slug);
+        syncMultiViewTilesUi();
+        try {
+            if (!knownFollowStates.has(slug)) {
+                await fetchFollowStatesBatch([slug]);
+                if (!knownFollowStates.has(slug) && followLoggedOut) {
+                    showToast(t('toast.followLoginRequired'));
+                    return;
+                }
+            }
+            const csrf = getCsrfToken();
+            if (!csrf) {
+                showToast(t('toast.followLoginRequired'));
+                return;
+            }
+            const targetFollow = knownFollowStates.get(slug) !== true;
+            const endpoint = `/follow/${targetFollow ? 'follow' : 'unfollow'}/${encodeURIComponent(slug)}/?redirect=error`;
+            const body = new FormData();
+            body.append('location', 'Bio');
+            const resp = await fetchWithTimeout(endpoint, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRFToken': csrf,
+                },
+                body,
+            }, FETCH_TIMEOUT_MS);
+            if (resp.status === 401 || resp.status === 403) {
+                followLoggedOut = true;
+                showToast(t('toast.followLoginRequired'));
+                return;
+            }
+            if (!resp.ok) {
+                throw new Error(`HTTP ${resp.status}`);
+            }
+            const data = await resp.json().catch(() => null);
+            const nextFollowing = typeof data?.following === 'boolean' ? data.following : targetFollow;
+            followLoggedOut = false;
+            setKnownFollowState(slug, nextFollowing, { broadcast: true });
+            if (nextFollowing) {
+                fetchFollowedOnlineRooms(false).catch(() => {});
+            }
+            showToast(nextFollowing
+                ? t('toast.followed', { label })
+                : t('toast.unfollowed', { label }));
+        } catch (err) {
+            showToast(t('toast.followError', { reason: err?.message || 'error' }));
+        } finally {
+            followBusySlugs.delete(slug);
+            syncMultiViewTilesUi();
+        }
+    }
+
     async function probeDrawerRoomStatuses() {
         statusProbeController?.abort();
         if (!mvState.open || !mvState.drawerOpen) return;
@@ -7367,6 +7822,9 @@
             if (controller.signal.aborted || !Array.isArray(data?.rooms)) return;
             lastFollowedFetchAt = performance.now();
             followedRoomsCache = data.rooms.map((r, idx) => ({ ...r, _origIdx: idx }));
+            for (const r of followedRoomsCache) {
+                if (r?.username) setKnownFollowState(r.username, true, { broadcast: false });
+            }
             sortFollowedRoomsInPlace();
             if (mvState.open && mvState.drawerOpen) {
                 scheduleMvDrawerRender();
@@ -7906,6 +8364,9 @@
             : (mvState.layout === 'solo' ? false : mvState.tiles.length < 2);
         if (mvState.drawerOpen) refreshMvSources();
         else if (mvState.tiles.length === 0) fetchFollowedOnlineRooms();
+        if (mvState.tiles.length > 0) {
+            scheduleFollowStateCheck(mvState.tiles.map((t) => t.slug), { force: true });
+        }
         syncMultiViewStage();
         if (mvState.layout === 'solo') bumpSoloUiActivity();
         syncCardBadgesAndBars();
