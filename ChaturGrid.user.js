@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.7.1
-// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
+// @version      1.8.0
+// @description  Full-page video and URL-persistent Multi-View (up to 3x3 / 9 streams) for Chaturbate with Solo view, auto-hide top bar, tile pinning, follow/unfollow on tiles, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
 // @homepageURL  https://github.com/Pheromir/ChaturGrid
@@ -68,6 +68,13 @@
             'gender.t': 'Trans',
             'gender.itemTitle': 'Uncheck to hide {label} cams',
             'gender.disabledTitle': 'Automatically disabled on gender-specific pages',
+            'extra.sortLabel': 'Sort loaded page',
+            'sort.default': 'Default (Chaturbate)',
+            'sort.viewers_desc': 'Viewers (high to low)',
+            'sort.viewers_asc': 'Viewers (low to high)',
+            'sort.uptime_asc': 'Uptime (recently started)',
+            'sort.uptime_desc': 'Uptime (longest live)',
+            'sort.name_asc': 'Name (A → Z)',
             'extra.viewersLabel': 'Viewers',
             'extra.viewersMinPh': 'Min',
             'extra.viewersMaxPh': 'Max',
@@ -176,6 +183,9 @@
             'hud.queueTitle': 'Queue room for Multi-View (cross-tab, no following required)',
             'hud.closeMv': '✕ Close',
             'hud.closeMvTitle': 'Exit Multi-View',
+            'hud.hideBarTitle': 'Auto-hide top bar for fullscreen grid (H)',
+            'hud.pinBarTitle': 'Keep top bar permanently visible (H)',
+            'hud.revealTitle': 'Show Multi-View top bar (H)',
             'hud.fullPageToggle': 'Toggle full-page video',
             'hud.fullPageExitTitle': 'Exit full-page video (show chat)',
             'hud.fullPageEnterTitle': 'Show video in full-page mode',
@@ -232,6 +242,8 @@
             'toast.unfollowed': '♡ Unfollowed {label}',
             'toast.followLoginRequired': 'Sign in on Chaturbate to follow or unfollow rooms',
             'toast.followError': 'Follow action failed ({reason})',
+            'toast.hudHidden': 'Top bar hidden – hover top-right or press H to show',
+            'toast.hudPinned': 'Top bar pinned visible',
             'toast.mvClosedUndoSingle': 'Multi-View closed (1 cam) – press Back to restore',
             'toast.mvClosedUndo': 'Multi-View closed ({count} cams) – press Back to restore',
 
@@ -351,6 +363,13 @@
             'gender.t': 'Trans',
             'gender.itemTitle': 'Abwählen, um {label}-Cams auszublenden',
             'gender.disabledTitle': 'Auf geschlechtsspezifischen Seiten automatisch deaktiviert',
+            'extra.sortLabel': 'Geladene Seite sortieren',
+            'sort.default': 'Standard (Chaturbate)',
+            'sort.viewers_desc': 'Zuschauer (meiste zuerst)',
+            'sort.viewers_asc': 'Zuschauer (wenigste zuerst)',
+            'sort.uptime_asc': 'Online-Zeit (frisch gestartet)',
+            'sort.uptime_desc': 'Online-Zeit (am längsten live)',
+            'sort.name_asc': 'Name (A → Z)',
             'extra.viewersLabel': 'Zuschauer',
             'extra.viewersMinPh': 'Min',
             'extra.viewersMaxPh': 'Max',
@@ -459,6 +478,9 @@
             'hud.queueTitle': 'Raum für Multi-View vormerken (tabübergreifend, ohne Folgen)',
             'hud.closeMv': '✕ Schließen',
             'hud.closeMvTitle': 'Multi-View beenden',
+            'hud.hideBarTitle': 'Leiste automatisch ausblenden für randloses Grid (H)',
+            'hud.pinBarTitle': 'Leiste dauerhaft eingeblendet lassen (H)',
+            'hud.revealTitle': 'Multi-View-Leiste einblenden (H)',
             'hud.fullPageToggle': 'Vollbild-Video umschalten',
             'hud.fullPageExitTitle': 'Vollbild-Video beenden (Chat anzeigen)',
             'hud.fullPageEnterTitle': 'Video im Vollbild-Modus anzeigen',
@@ -515,6 +537,8 @@
             'toast.unfollowed': '♡ {label} entfolgt',
             'toast.followLoginRequired': 'Bitte auf Chaturbate anmelden, um Räumen zu folgen',
             'toast.followError': 'Follow-Aktion fehlgeschlagen ({reason})',
+            'toast.hudHidden': 'Leiste ausgeblendet – Maus oben rechts oder H zum Einblenden',
+            'toast.hudPinned': 'Leiste dauerhaft eingeblendet',
             'toast.mvClosedUndoSingle': 'Multi-View geschlossen (1 Cam) – „Zurück“ stellt wieder her',
             'toast.mvClosedUndo': 'Multi-View geschlossen ({count} Cams) – „Zurück“ stellt wieder her',
 
@@ -639,6 +663,8 @@
     const MAX_VIEWERS_KEY = 'filterMaxViewers';
     const HIDE_FOLLOWED_KEY = 'filterHideFollowed';
     const HIDE_IN_MV_KEY = 'filterHideInMv';
+    const LIST_SORT_KEY = 'listSortMode';
+    const VALID_LIST_SORTS = new Set(['default', 'viewers_desc', 'viewers_asc', 'uptime_asc', 'uptime_desc', 'name_asc']);
     const MAX_EXCLUDED_KEYWORDS = 100;
     const ROOM_STATUS_BADGES = [
         {
@@ -698,6 +724,7 @@
     const MV_AUTO_REPLACE_EXCLUDE_KEY = 'mvAutoReplaceExcluded';
     const MV_AR_OFFLINE_SEC_KEY = 'mvAutoReplaceOfflineSec';
     const MV_AR_PRIVATE_SEC_KEY = 'mvAutoReplacePrivateSec';
+    const MV_HUD_AUTOHIDE_KEY = 'mvHudAutoHide';
     const MV_LAST_SESSION_KEY = 'mvLastSession';
     const MAX_MV_TILES = 9;
     const MV_HOST_TTL_MS = 15000;
@@ -1083,6 +1110,32 @@
         .darkmode #fpv-extra-filter-section .fpv-ef-input:focus {
             border-color: #68b5f0;
         }
+        #fpv-extra-filter-section .fpv-ef-select {
+            box-sizing: border-box;
+            width: 100%;
+            height: 27px;
+            padding: 0 7px;
+            border-radius: 5px;
+            border: 1px solid #cfcfcf;
+            background: #fff;
+            color: #222;
+            font: 400 12px/1 UbuntuRegular, Arial, Helvetica, sans-serif;
+            cursor: pointer;
+            color-scheme: light;
+        }
+        #fpv-extra-filter-section .fpv-ef-select:focus {
+            outline: none;
+            border-color: #0c6a93;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-select {
+            border-color: #2d3e50;
+            background: #17202a;
+            color: #e6eef7;
+            color-scheme: dark;
+        }
+        .darkmode #fpv-extra-filter-section .fpv-ef-select:focus {
+            border-color: #68b5f0;
+        }
         #fpv-extra-filter-section .fpv-ef-sep {
             font-size: 11px;
             color: #777;
@@ -1341,7 +1394,7 @@
             align-items: center;
             gap: 6px;
             opacity: 0.45;
-            transition: opacity 0.18s ease;
+            transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
             font: 500 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
             user-select: none;
         }
@@ -1354,7 +1407,50 @@
             top: 4px;
             right: 8px;
         }
-        #fpv-hud[data-mv-solo][data-solo-idle]:not(:hover):not([data-open]) {
+        #fpv-hud[data-mv-open][data-hud-hidden] {
+            padding: 4px 6px;
+            border-radius: 10px;
+            background: rgba(10, 14, 20, 0.88);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(8px);
+        }
+        #fpv-hud[data-mv-open][data-hud-hidden]:not([data-hud-peek]):not([data-open]):not(:hover) {
+            transform: translateY(calc(-100% - 14px));
+            opacity: 0;
+            pointer-events: none;
+        }
+        #fpv-hud-reveal {
+            position: fixed;
+            top: 0;
+            right: 0;
+            z-index: 2147483645;
+            width: 240px;
+            height: 14px;
+            cursor: pointer;
+        }
+        #fpv-hud-reveal[hidden] {
+            display: none !important;
+        }
+        #fpv-hud-reveal::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            right: 16px;
+            width: 56px;
+            height: 4px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.26);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+            transition: background-color 0.16s ease, width 0.16s ease, opacity 0.16s ease;
+        }
+        #fpv-hud-reveal:hover::after {
+            width: 72px;
+            background: rgba(76, 194, 255, 0.85);
+        }
+        #fpv-hud-reveal[data-hud-peek]::after {
+            opacity: 0;
+        }
+        #fpv-hud[data-mv-solo][data-solo-idle]:not(:hover):not([data-open]):not([data-hud-hidden]) {
             opacity: 0.25;
         }
         .fpv-hud-btn,
@@ -2186,10 +2282,12 @@
         #fpv-multiview[hidden] {
             display: none !important;
         }
-        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]) {
+        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]),
+        #fpv-multiview[data-hud-hidden]:not([data-drawer-open]) {
             padding-top: 0;
         }
-        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]) > #fpv-mv-stage {
+        #fpv-multiview[data-layout="solo"]:not([data-drawer-open]) > #fpv-mv-stage,
+        #fpv-multiview[data-hud-hidden]:not([data-drawer-open]) > #fpv-mv-stage {
             border-top: 0;
         }
         #fpv-mv-stage {
@@ -2435,7 +2533,7 @@
             transition: opacity 0.16s ease;
         }
         .fpv-mv-tile:hover .fpv-mv-bar,
-        .fpv-mv-tile[data-unmuted] .fpv-mv-bar {
+        .fpv-mv-tile .fpv-mv-bar:focus-within {
             opacity: 1;
         }
         .fpv-mv-title-wrap {
@@ -3180,6 +3278,13 @@
     let filterHideFollowed = Boolean(GM_getValue(HIDE_FOLLOWED_KEY, false));
     let filterHideInMv = Boolean(GM_getValue(HIDE_IN_MV_KEY, false));
 
+    function normalizeListSort(raw) {
+        const val = typeof raw === 'string' ? raw.trim().toLowerCase() : 'default';
+        return VALID_LIST_SORTS.has(val) ? val : 'default';
+    }
+
+    let listSortMode = normalizeListSort(GM_getValue(LIST_SORT_KEY, 'default'));
+
     const badgeFilterSection = document.createElement('div');
     badgeFilterSection.id = 'fpv-badge-filter-section';
     badgeFilterSection.className = 'filterSection';
@@ -3272,12 +3377,14 @@
         filterMaxViewers = null;
         filterHideFollowed = false;
         filterHideInMv = false;
+        listSortMode = 'default';
         GM_setValue(HIDDEN_GENDERS_KEY, []);
         GM_setValue(EXCLUDED_KEYWORDS_KEY, []);
         GM_setValue(MIN_VIEWERS_KEY, null);
         GM_setValue(MAX_VIEWERS_KEY, null);
         GM_setValue(HIDE_FOLLOWED_KEY, false);
         GM_setValue(HIDE_IN_MV_KEY, false);
+        GM_setValue(LIST_SORT_KEY, 'default');
         applyListCardFilters();
     });
     extraFilterHdr.append(extraFilterTitleEl, extraFilterResetBtn);
@@ -3361,6 +3468,30 @@
         genderRowMap.set(gender.id, { row, cb, nameEl, countEl, gender });
     }
     genderGroup.append(genderSublabel, genderGrid);
+
+    // Sort loaded page group (pure CSS grid order, React-safe)
+    const sortGroup = document.createElement('div');
+    sortGroup.className = 'fpv-ef-group';
+    const sortSublabel = document.createElement('span');
+    sortSublabel.className = 'fpv-ef-sublabel';
+    const sortSelect = document.createElement('select');
+    sortSelect.id = 'fpv-ef-sort';
+    sortSelect.className = 'fpv-ef-select';
+    const sortOptionMap = new Map();
+    for (const sortId of VALID_LIST_SORTS) {
+        const opt = document.createElement('option');
+        opt.value = sortId;
+        opt.textContent = t(`sort.${sortId}`);
+        sortSelect.append(opt);
+        sortOptionMap.set(sortId, opt);
+    }
+    sortSelect.value = listSortMode;
+    sortSelect.addEventListener('change', () => {
+        listSortMode = normalizeListSort(sortSelect.value);
+        GM_setValue(LIST_SORT_KEY, listSortMode);
+        applyListCardFilters();
+    });
+    sortGroup.append(sortSublabel, sortSelect);
 
     // Viewers Min / Max group
     const viewersGroup = document.createElement('div');
@@ -3457,10 +3588,11 @@
     extraFilterSummary.className = 'fpv-bf-summary';
     extraFilterSummary.hidden = true;
 
-    extraFilterSection.append(extraFilterHdr, extraToggleList, genderGroup, viewersGroup, excludeKwGroup, extraFilterSummary);
+    extraFilterSection.append(extraFilterHdr, extraToggleList, genderGroup, sortGroup, viewersGroup, excludeKwGroup, extraFilterSummary);
 
     function hasAnyExtraFilterActive() {
         return hiddenRoomGenders.size > 0
+            || listSortMode !== 'default'
             || excludedRoomKeywords.length > 0
             || filterMinViewers !== null
             || filterMaxViewers !== null
@@ -3531,6 +3663,27 @@
         if (!digits) return null;
         const num = Number(digits);
         return Number.isFinite(num) ? num : null;
+    }
+
+    function parseDomCardUptimeSec(card) {
+        const camsEl = card.querySelector('.cams');
+        const txt = camsEl?.textContent?.trim();
+        if (!txt) return null;
+        const durationPart = txt.split(',')[0]?.trim().toLowerCase() || '';
+        if (!durationPart) return null;
+        if (/^<\s*1\b/.test(durationPart)) {
+            if (/std|hr|hour/.test(durationPart)) return 1800;
+            return 30;
+        }
+        const m = durationPart.match(/(\d+(?:[.,]\d+)?)/);
+        if (!m) return null;
+        const val = parseFloat(m[1].replace(',', '.'));
+        if (!Number.isFinite(val)) return null;
+        if (/tag|day|\bd\b/.test(durationPart)) return Math.round(val * 86400);
+        if (/std|hr|hour|\bh\b/.test(durationPart)) return Math.round(val * 3600);
+        if (/min|\bm\b/.test(durationPart)) return Math.round(val * 60);
+        if (/sek|sec|\bs\b/.test(durationPart)) return Math.round(val);
+        return null;
     }
 
     function cardMatchesExcludedKeyword(slug, fullSubjectLower, tagsSet, parsedRules) {
@@ -3629,6 +3782,7 @@
             activeLocale(),
             [...hiddenRoomBadges].sort().join(','),
             [...hiddenRoomGenders].sort().join(','),
+            listSortMode,
             excludedRoomKeywords.join(','),
             filterMinViewers ?? '',
             filterMaxViewers ?? '',
@@ -3671,10 +3825,17 @@
 
         const needKeywordCheck = parsedKwRules.length > 0;
         const needViewerCheck = filterMinViewers !== null || filterMaxViewers !== null;
+        const needSort = listSortMode !== 'default';
+        const needViewersForSort = listSortMode === 'viewers_desc' || listSortMode === 'viewers_asc';
+        const needUptimeForSort = listSortMode === 'uptime_asc' || listSortMode === 'uptime_desc';
+        const sortNowSec = needUptimeForSort ? Math.floor(Date.now() / 1000) : 0;
+        const sortEntries = needSort ? [] : null;
         const applyFollowedFilter = filterHideFollowed && !isFollowedPage;
         const applyGenderFilter = !isGenderRestrictedPage && hiddenRoomGenders.size > 0;
 
+        let cardIdx = 0;
         for (const card of cards) {
+            const origIdx = cardIdx++;
             const thumb = card.querySelector('.RoomCardThumbnail[data-room]');
             const slug = thumb?.dataset.room?.toLowerCase() || '';
             const stateRoom = slug ? stateBySlug.get(slug) : null;
@@ -3716,8 +3877,9 @@
             }
             if (hiddenByBadge) badgeHiddenTotal += 1;
 
+            const isPrivateSort = Boolean(isFollowedPage && (hasCbPrivateBadge || liveBadge));
             if (isFollowedPage) {
-                setAttr(card, 'data-fpv-private-sort', Boolean(hasCbPrivateBadge || liveBadge));
+                setAttr(card, 'data-fpv-private-sort', isPrivateSort);
             } else if (card.hasAttribute('data-fpv-private-sort')) {
                 card.removeAttribute('data-fpv-private-sort');
             }
@@ -3736,6 +3898,12 @@
                 genderCounts[cardGender] += 1;
             }
 
+            const cardViewers = (needViewerCheck || needViewersForSort)
+                ? (typeof stateRoom?.num_users === 'number' && Number.isFinite(stateRoom.num_users)
+                    ? stateRoom.num_users
+                    : parseDomCardViewers(card))
+                : null;
+
             let hiddenByExtra = false;
             if (filterHideInMv && isInMv) {
                 hiddenByExtra = true;
@@ -3746,14 +3914,9 @@
             if (!hiddenByExtra && applyGenderFilter && cardGender && hiddenRoomGenders.has(cardGender)) {
                 hiddenByExtra = true;
             }
-            if (!hiddenByExtra && needViewerCheck) {
-                const viewers = typeof stateRoom?.num_users === 'number' && Number.isFinite(stateRoom.num_users)
-                    ? stateRoom.num_users
-                    : parseDomCardViewers(card);
-                if (viewers !== null) {
-                    if (filterMinViewers !== null && viewers < filterMinViewers) hiddenByExtra = true;
-                    if (filterMaxViewers !== null && viewers > filterMaxViewers) hiddenByExtra = true;
-                }
+            if (!hiddenByExtra && needViewerCheck && cardViewers !== null) {
+                if (filterMinViewers !== null && cardViewers < filterMinViewers) hiddenByExtra = true;
+                if (filterMaxViewers !== null && cardViewers > filterMaxViewers) hiddenByExtra = true;
             }
             if (!hiddenByExtra && needKeywordCheck) {
                 const subjEl = card.querySelector('.RoomCardSubject, .subject');
@@ -3774,6 +3937,59 @@
 
             if (hiddenByExtra) extraHiddenTotal += 1;
             setAttr(card, 'data-fpv-filtered', hiddenByBadge || hiddenByExtra);
+
+            if (needSort) {
+                let uptimeSec = null;
+                if (needUptimeForSort) {
+                    const st = stateRoom?.start_timestamp;
+                    uptimeSec = typeof st === 'number' && Number.isFinite(st) && st > 0
+                        ? Math.max(0, sortNowSec - st)
+                        : parseDomCardUptimeSec(card);
+                }
+                sortEntries.push({
+                    card,
+                    origIdx,
+                    privateBucket: isPrivateSort ? 1 : 0,
+                    slug,
+                    viewers: cardViewers,
+                    uptimeSec,
+                });
+            } else if (card.style.order) {
+                card.style.order = '';
+            }
+        }
+
+        if (needSort && sortEntries.length > 0) {
+            sortEntries.sort((a, b) => {
+                if (a.privateBucket !== b.privateBucket) return a.privateBucket - b.privateBucket;
+                if (listSortMode === 'viewers_desc') {
+                    const av = a.viewers ?? -1;
+                    const bv = b.viewers ?? -1;
+                    if (bv !== av) return bv - av;
+                } else if (listSortMode === 'viewers_asc') {
+                    const av = a.viewers ?? Number.MAX_SAFE_INTEGER;
+                    const bv = b.viewers ?? Number.MAX_SAFE_INTEGER;
+                    if (av !== bv) return av - bv;
+                } else if (listSortMode === 'uptime_asc') {
+                    const av = a.uptimeSec ?? Number.MAX_SAFE_INTEGER;
+                    const bv = b.uptimeSec ?? Number.MAX_SAFE_INTEGER;
+                    if (av !== bv) return av - bv;
+                } else if (listSortMode === 'uptime_desc') {
+                    const av = a.uptimeSec ?? -1;
+                    const bv = b.uptimeSec ?? -1;
+                    if (bv !== av) return bv - av;
+                } else if (listSortMode === 'name_asc') {
+                    const cmp = a.slug.localeCompare(b.slug);
+                    if (cmp !== 0) return cmp;
+                }
+                return a.origIdx - b.origIdx;
+            });
+            for (let i = 0; i < sortEntries.length; i++) {
+                const desiredOrder = String(i + 1);
+                if (sortEntries[i].card.style.order !== desiredOrder) {
+                    sortEntries[i].card.style.order = desiredOrder;
+                }
+            }
         }
 
         // Clean up hover preview / floating MV button if their card was just hidden
@@ -3843,6 +4059,12 @@
             setText(nameEl, label);
             setText(countEl, String(genderCounts[gender.id]));
         }
+
+        setText(sortSublabel, t('extra.sortLabel'));
+        for (const [sortId, opt] of sortOptionMap.entries()) {
+            setText(opt, t(`sort.${sortId}`));
+        }
+        if (sortSelect.value !== listSortMode) sortSelect.value = listSortMode;
 
         setText(viewersSublabel, t('extra.viewersLabel'));
         setAttr(minViewersInput, 'placeholder', t('extra.viewersMinPh'));
@@ -5179,11 +5401,13 @@
             filterMaxViewers,
             filterHideFollowed,
             filterHideInMv,
+            listSortMode,
             mvVolume: mvState.volume,
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
             mvAutoReplaceOfflineSec: arOfflineSec,
             mvAutoReplacePrivateSec: arPrivateSec,
+            mvHudAutoHide,
             mvAutoReplaceExcluded: [...mvState.autoReplaceExcluded].sort(),
             roomVideoFilters: toPlainObject(roomFiltersCache),
             roomUidBySlug: toPlainObject(roomUidMapCache),
@@ -5288,7 +5512,16 @@
             filterHideInMv = parsed.filterHideInMv;
             GM_setValue(HIDE_IN_MV_KEY, filterHideInMv);
         }
+        if (typeof parsed.listSortMode === 'string') {
+            listSortMode = normalizeListSort(parsed.listSortMode);
+            GM_setValue(LIST_SORT_KEY, listSortMode);
+        }
         applyListCardFilters();
+        if (typeof parsed.mvHudAutoHide === 'boolean') {
+            mvHudAutoHide = parsed.mvHudAutoHide;
+            GM_setValue(MV_HUD_AUTOHIDE_KEY, mvHudAutoHide);
+            syncHudButtons();
+        }
         if (typeof parsed.mvVolume === 'number' && Number.isFinite(parsed.mvVolume)) {
             mvState.volume = Math.min(1, Math.max(0.05, parsed.mvVolume));
             GM_setValue(MV_VOLUME_KEY, mvState.volume);
@@ -5528,6 +5761,7 @@
         }
         if (!settingsBackdrop.hidden) syncSettingsUi();
         hud.toggleAttribute('data-open', !filterPanel.hidden || !settingsBackdrop.hidden);
+        if (typeof syncHudAutoHideState === 'function') syncHudAutoHideState();
     }
 
     function refreshAllVideoFilters(opts = {}) {
@@ -5604,6 +5838,20 @@
         'M2 9h5v4.5H2z', 'M9 9h5v4.5H9z',
     ]));
 
+    const mvHudHideBtn = document.createElement('button');
+    mvHudHideBtn.id = 'fpv-mv-hud-hide-btn';
+    mvHudHideBtn.className = 'fpv-hud-btn';
+    mvHudHideBtn.type = 'button';
+    const hudHideIcon = createSvgIcon(['M4 10l4-4 4 4']);
+    const hudPinIcon = createSvgIcon(['M4 6l4 4 4-4']);
+    hudPinIcon.style.display = 'none';
+    mvHudHideBtn.append(hudHideIcon, hudPinIcon);
+
+    const hudRevealEl = document.createElement('div');
+    hudRevealEl.id = 'fpv-hud-reveal';
+    hudRevealEl.hidden = true;
+    hudRevealEl.title = t('hud.revealTitle');
+
     const mvLayoutBtn = document.createElement('button');
     mvLayoutBtn.id = 'fpv-mv-layout-btn';
     mvLayoutBtn.className = 'fpv-hud-btn';
@@ -5650,7 +5898,7 @@
         update();
     });
 
-    hud.append(sendMvBtn, openMvBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
+    hud.append(sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
 
     // =========================================================================
     // Multi-View (up to 3x3 / 1+8 / Solo) & Cross-Tab Room Sending
@@ -5680,6 +5928,9 @@
     let followedRoomsCache = [];
     const recentlyReplacedOut = new Map(); // slug -> timestamp
     let toastTimer = null;
+    let mvHudAutoHide = Boolean(GM_getValue(MV_HUD_AUTOHIDE_KEY, false));
+    let hudPeekOpen = false;
+    let hudPeekTimer = 0;
 
     const mvState = {
         open: false,
@@ -6207,6 +6458,16 @@
             if (!remote) return;
             filterHideInMv = Boolean(newVal);
             applyListCardFilters();
+        });
+        GM_addValueChangeListener(LIST_SORT_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            listSortMode = normalizeListSort(newVal);
+            applyListCardFilters();
+        });
+        GM_addValueChangeListener(MV_HUD_AUTOHIDE_KEY, (_name, _oldVal, newVal, remote) => {
+            if (!remote) return;
+            mvHudAutoHide = Boolean(newVal);
+            syncHudButtons();
         });
     }
 
@@ -8487,6 +8748,72 @@
         syncHudPlacement();
     }
 
+    function syncHudAutoHideState() {
+        const effectiveHidden = Boolean(
+            mvState.open
+            && mvHudAutoHide
+            && !mvState.drawerOpen
+            && mvState.tiles.length > 0
+        );
+        const panelOpen = !filterPanel.hidden || !settingsBackdrop.hidden;
+        if (!effectiveHidden) {
+            clearTimeout(hudPeekTimer);
+            hudPeekTimer = 0;
+            hudPeekOpen = false;
+        }
+        const peeking = effectiveHidden && (hudPeekOpen || panelOpen);
+        mvRoot.toggleAttribute('data-hud-hidden', effectiveHidden);
+        hud.toggleAttribute('data-hud-hidden', effectiveHidden);
+        hud.toggleAttribute('data-hud-peek', peeking);
+        hudRevealEl.hidden = !effectiveHidden;
+        hudRevealEl.title = t('hud.revealTitle');
+        hudRevealEl.toggleAttribute('data-hud-peek', peeking);
+        if (effectiveHidden && !hudRevealEl.isConnected && document.body) {
+            document.body.append(hudRevealEl);
+        } else if (!effectiveHidden && hudRevealEl.isConnected) {
+            hudRevealEl.remove();
+        }
+    }
+
+    function openHudPeek() {
+        if (!mvState.open || !mvHudAutoHide) return;
+        clearTimeout(hudPeekTimer);
+        hudPeekTimer = 0;
+        if (!hudPeekOpen) {
+            hudPeekOpen = true;
+            syncHudAutoHideState();
+        }
+    }
+
+    function scheduleHudPeekClose() {
+        clearTimeout(hudPeekTimer);
+        hudPeekTimer = setTimeout(() => {
+            hudPeekTimer = 0;
+            if (!filterPanel.hidden || !settingsBackdrop.hidden || mvState.drawerOpen) return;
+            if (hud.matches(':hover') || hudRevealEl.matches(':hover')) return;
+            hudPeekOpen = false;
+            syncHudAutoHideState();
+        }, 320);
+    }
+
+    function toggleMvHudAutoHide() {
+        if (!mvState.open || mvState.tiles.length === 0) return;
+        mvHudAutoHide = !mvHudAutoHide;
+        GM_setValue(MV_HUD_AUTOHIDE_KEY, mvHudAutoHide);
+        clearTimeout(hudPeekTimer);
+        hudPeekTimer = 0;
+        hudPeekOpen = false;
+        syncHudButtons();
+        showToast(mvHudAutoHide ? t('toast.hudHidden') : t('toast.hudPinned'));
+    }
+
+    mvHudHideBtn.addEventListener('click', () => toggleMvHudAutoHide());
+    hudRevealEl.addEventListener('mouseenter', openHudPeek);
+    hudRevealEl.addEventListener('click', openHudPeek);
+    hudRevealEl.addEventListener('mouseleave', scheduleHudPeekClose);
+    hud.addEventListener('mouseenter', openHudPeek);
+    hud.addEventListener('mouseleave', scheduleHudPeekClose);
+
     function syncHudButtons() {
         const mvOpen = mvState.open;
         hud.toggleAttribute('data-mv-open', mvOpen);
@@ -8519,6 +8846,12 @@
         const tileCount = mvState.tiles.length;
         const isSolo = mvOpen && mvState.layout === 'solo' && tileCount >= 2;
         hud.toggleAttribute('data-mv-solo', isSolo);
+        mvHudHideBtn.hidden = !mvOpen || tileCount === 0;
+        hudHideIcon.style.display = mvHudAutoHide ? 'none' : '';
+        hudPinIcon.style.display = mvHudAutoHide ? '' : 'none';
+        mvHudHideBtn.toggleAttribute('data-active', mvHudAutoHide);
+        mvHudHideBtn.title = mvHudAutoHide ? t('hud.pinBarTitle') : t('hud.hideBarTitle');
+        syncHudAutoHideState();
         mvLayoutBtn.hidden = !mvOpen || tileCount < 2;
         const gridLabel = tileCount >= 7 ? '3×3 Grid' : (tileCount >= 5 ? '3×2 Grid' : '2×2 Grid');
         if (isSolo) {
@@ -9384,9 +9717,10 @@
         syncHudButtons();
         const showHud = Boolean(live || isMultiViewOpen() || room);
         toggle.hidden = !live || isMultiViewOpen();
-        if (!showHud || !document.body) {
+            if (!showHud || !document.body) {
             filterPanel.hidden = true;
             hud.remove();
+            hudRevealEl.remove();
             filterPanel.remove();
             return;
         }
@@ -9524,6 +9858,13 @@
                 && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
                 event.preventDefault();
                 stepMultiViewSolo(event.key === 'ArrowRight' ? 1 : -1);
+                return;
+            }
+            if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
+                && event.code === 'KeyH' && mvState.open && mvState.tiles.length > 0
+                && !event.target.isContentEditable && !event.target.closest('input, textarea, select')) {
+                event.preventDefault();
+                toggleMvHudAutoHide();
                 return;
             }
             if (type === 'keydown' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
