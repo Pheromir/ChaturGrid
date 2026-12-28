@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.12.0
+// @version      1.13.0
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -881,6 +881,7 @@
             width: auto !important;
             min-width: 0;
             justify-self: stretch;
+            contain: layout style;
         }
         html[data-fpv-followed] #roomlist_root .RoomCardGrid > .RoomCard[data-fpv-private-sort] {
             order: 1;
@@ -1234,8 +1235,7 @@
             padding: 6px;
             border-radius: 10px;
             border: 1px solid rgba(0, 0, 0, 0.14);
-            background: rgba(255, 255, 255, 0.97);
-            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.98);
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
             color: #1f2933;
             font: 500 12px/1.3 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -1811,8 +1811,7 @@
             align-items: center;
             justify-content: center;
             padding: 20px;
-            background: rgba(3, 6, 10, 0.68);
-            backdrop-filter: blur(5px);
+            background: rgba(3, 6, 10, 0.78);
             box-sizing: border-box;
             font: 500 12px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
             user-select: none;
@@ -2269,8 +2268,7 @@
             padding: 0 7px;
             border-radius: 6px;
             border: 1px solid rgba(255, 255, 255, 0.35);
-            background: rgba(14, 19, 26, 0.88);
-            backdrop-filter: blur(6px);
+            background: rgba(14, 19, 26, 0.94);
             color: #f2f6fa;
             font: 600 11px/1 system-ui, -apple-system, Segoe UI, Arial, sans-serif;
             display: inline-flex;
@@ -2304,8 +2302,7 @@
             padding: 8px 12px;
             border-radius: 10px;
             border: 1px solid rgba(76, 194, 255, 0.45);
-            background: rgba(12, 17, 24, 0.94);
-            backdrop-filter: blur(10px);
+            background: rgba(12, 17, 24, 0.96);
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
             color: #eef3f8;
             font: 500 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -3263,9 +3260,20 @@
                 hls = new Hls({
                     startLevel: 0,
                     capLevelToPlayerSize: true,
+                    lowLatencyMode: false,
                     maxBufferLength: 4,
                     maxMaxBufferLength: 8,
                     backBufferLength: 0,
+                    enableDateRangeMetadataCues: false,
+                    enableEmsgMetadataCues: false,
+                    enableID3MetadataCues: false,
+                    subtitleStreamController: undefined,
+                    subtitleTrackController: undefined,
+                    timelineController: undefined,
+                    emeController: undefined,
+                    cmcdController: undefined,
+                    contentSteeringController: undefined,
+                    interstitialsController: undefined,
                 });
                 hls.on(Hls.Events.ERROR, (_, error) => {
                     if (error.fatal) fail(error.details);
@@ -3888,6 +3896,7 @@
     }
 
     const PRIVATE_SORT_SELECTOR = '.thumbnail_label_c_private_show, .privateSpyBadge.spyTokens, .RoomCardLabelPill--private:not([href*="private_price"]), .RoomCardLabelPill--spy';
+    const ANY_BADGE_SELECTOR = ROOM_STATUS_BADGES.map((b) => b.selector).join(', ');
     let listFilterLastSig = '';
     let mvCardBadgeSig = '';
     let cachedStateRoomsRef = null;
@@ -4034,6 +4043,9 @@
         const sortEntries = needSort ? [] : null;
         const applyFollowedFilter = filterHideFollowed && !isFollowedPage;
         const applyGenderFilter = !isGenderRestrictedPage && hiddenRoomGenders.size > 0;
+        const filterPanelPresent = Boolean(document.querySelector('.homepageFilterPanel'));
+        const needBadgeScan = filterPanelPresent || hiddenRoomBadges.size > 0 || isFollowedPage;
+        const needGenderScan = filterPanelPresent || applyGenderFilter;
 
         let cardIdx = 0;
         for (const card of cards) {
@@ -4044,11 +4056,13 @@
 
             let hiddenByBadge = false;
             let hasCbPrivateBadge = false;
-            for (const badge of ROOM_STATUS_BADGES) {
-                if (card.querySelector(badge.selector)) {
-                    badgeCounts[badge.id] += 1;
-                    if (badge.id === 'private') hasCbPrivateBadge = true;
-                    if (hiddenRoomBadges.has(badge.id)) hiddenByBadge = true;
+            if (needBadgeScan && card.querySelector(ANY_BADGE_SELECTOR)) {
+                for (const badge of ROOM_STATUS_BADGES) {
+                    if (card.querySelector(badge.selector)) {
+                        badgeCounts[badge.id] += 1;
+                        if (badge.id === 'private') hasCbPrivateBadge = true;
+                        if (hiddenRoomBadges.has(badge.id)) hiddenByBadge = true;
+                    }
                 }
             }
 
@@ -4095,7 +4109,7 @@
                 : Boolean(stateRoom?.is_following === true || (slug && followedCacheSet.has(slug)));
             if (isFollowed) followedOnPage += 1;
 
-            const cardGender = detectCardGender(card, stateRoom);
+            const cardGender = needGenderScan ? detectCardGender(card, stateRoom) : null;
             if (cardGender && Object.hasOwn(genderCounts, cardGender)) {
                 genderCounts[cardGender] += 1;
             }
@@ -4924,6 +4938,20 @@
     const audioGraphByVideo = new Map();
     const pendingAudioVideos = new Map(); // HTMLVideoElement -> roomName
 
+    function hasActiveWebAudioVideo() {
+        for (const vid of audioGraphByVideo.keys()) {
+            if (vid.isConnected && !vid.muted && !vid.paused) return true;
+        }
+        return false;
+    }
+
+    function syncSharedAudioContextIdle() {
+        if (!sharedAudioCtx || sharedAudioCtx.state !== 'running') return;
+        if (!hasActiveWebAudioVideo()) {
+            sharedAudioCtx.suspend().catch(() => {});
+        }
+    }
+
     function disposeAudioGraph(videoEl) {
         if (!videoEl) return;
         pendingAudioVideos.delete(videoEl);
@@ -4935,7 +4963,9 @@
         try { graph.merger.disconnect(); } catch {}
         try { graph.compressor.disconnect(); } catch {}
         try { graph.makeupGain.disconnect(); } catch {}
+        try { graph.volumeGain.disconnect(); } catch {}
         audioGraphByVideo.delete(videoEl);
+        syncSharedAudioContextIdle();
     }
 
     function flushPendingAudioVideos() {
@@ -6337,6 +6367,7 @@
     let suppressMvUrlSync = false;
     let isUpdatingMvUrl = false;
     let mvUrlBootChecked = false;
+    let mvStandaloneShell = false;
     let hoveredCardThumb = null;
     let lastAnnouncedSignature = '';
     let followedFetchController = null;
@@ -6402,6 +6433,7 @@
             applyVideoFilter(tile.video, tile.slug, tileOpts);
         }
         syncMultiViewTilesUi();
+        syncSharedAudioContextIdle();
     };
 
     listMvBtn.append(
@@ -6575,8 +6607,12 @@
         return null;
     }
 
+    const HAS_GM_VALUE_LISTENER = typeof GM_addValueChangeListener === 'function';
+    let cachedQueueRaw = GM_getValue(MV_QUEUE_KEY, []);
+    let cachedHostRaw = GM_getValue(MV_HOST_KEY, null);
+
     function loadPendingQueue() {
-        const raw = GM_getValue(MV_QUEUE_KEY, []);
+        const raw = HAS_GM_VALUE_LISTENER ? cachedQueueRaw : GM_getValue(MV_QUEUE_KEY, []);
         if (!Array.isArray(raw)) return [];
         const out = [];
         const seen = new Set();
@@ -6592,13 +6628,14 @@
 
     function savePendingQueue(list) {
         const clean = list.slice(0, MAX_MV_TILES);
+        cachedQueueRaw = clean;
         GM_setValue(MV_QUEUE_KEY, clean);
         emitBus('queue-updated', { queue: clean });
         syncCardBadgesAndBars();
     }
 
     function getRemoteHost() {
-        const host = GM_getValue(MV_HOST_KEY, null);
+        const host = HAS_GM_VALUE_LISTENER ? cachedHostRaw : GM_getValue(MV_HOST_KEY, null);
         if (!host || typeof host !== 'object' || !host.tabId || host.tabId === TAB_ID) return null;
         if (Date.now() - Number(host.ts || 0) > MV_HOST_TTL_MS) return null;
         return host;
@@ -6623,6 +6660,7 @@
             ts: Date.now(),
             rooms: mvState.tiles.map((t) => ({ slug: t.slug, label: t.label })),
         };
+        cachedHostRaw = payload;
         GM_setValue(MV_HOST_KEY, payload);
     }
 
@@ -6631,6 +6669,7 @@
         lastHostPublishAt = -Infinity;
         const host = GM_getValue(MV_HOST_KEY, null);
         if (host?.tabId === TAB_ID) {
+            cachedHostRaw = null;
             GM_setValue(MV_HOST_KEY, null);
             emitBus('host-closed', { tabId: TAB_ID });
         }
@@ -6826,6 +6865,7 @@
             if (remote && newVal) handleBusMessage(newVal);
         });
         GM_addValueChangeListener(MV_HOST_KEY, (_name, oldVal, newVal, remote) => {
+            cachedHostRaw = newVal;
             if (!remote) return;
             const oldRooms = Array.isArray(oldVal?.rooms) ? oldVal.rooms.map((r) => r.slug).join(',') : '';
             const newRooms = Array.isArray(newVal?.rooms) ? newVal.rooms.map((r) => r.slug).join(',') : '';
@@ -6833,7 +6873,8 @@
             syncCardBadgesAndBars({ force: true });
             syncHudButtons();
         });
-        GM_addValueChangeListener(MV_QUEUE_KEY, (_name, _oldVal, _newVal, remote) => {
+        GM_addValueChangeListener(MV_QUEUE_KEY, (_name, _oldVal, newVal, remote) => {
+            cachedQueueRaw = newVal;
             if (remote) {
                 syncCardBadgesAndBars({ force: true });
                 syncHudButtons();
@@ -7543,6 +7584,52 @@
         };
     }
 
+    let levelCapRaf = 0;
+
+    function computeTileMaxLevel(levels, mediaW, mediaH) {
+        if (!Array.isArray(levels) || !levels.length) return -1;
+        let maxLevel = levels.length - 1;
+        const maxDim = Math.max(mediaW, mediaH);
+        for (let i = 0; i < levels.length; i += 1) {
+            const l = levels[i];
+            const next = levels[i + 1];
+            if ((l.width >= maxDim || l.height >= maxDim)
+                && (!next || l.width !== next.width || l.height !== next.height)) {
+                maxLevel = i;
+                break;
+            }
+        }
+        return maxLevel;
+    }
+
+    function updateTileLevelCap(tile, dpr = Math.max(1, window.devicePixelRatio || 1)) {
+        const hls = tile?.hls;
+        if (!hls || !Array.isArray(hls.levels) || !hls.levels.length || tile.soloSuspended) return;
+        const w = tile.el.clientWidth * dpr;
+        const h = tile.el.clientHeight * dpr;
+        if (w <= 0 || h <= 0) return;
+        const nextCap = computeTileMaxLevel(hls.levels, w, h);
+        const prevCap = hls.autoLevelCapping;
+        if (nextCap !== prevCap) {
+            hls.autoLevelCapping = nextCap;
+            if (hls.autoLevelEnabled && prevCap >= 0 && nextCap > prevCap) {
+                try { hls.streamController?.nextLevelSwitch?.(); } catch {}
+            }
+        }
+    }
+
+    function scheduleMultiViewLevelCaps() {
+        if (!mvState.open || levelCapRaf) return;
+        levelCapRaf = requestAnimationFrame(() => {
+            levelCapRaf = 0;
+            if (!mvState.open) return;
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            for (const tile of mvState.tiles) {
+                updateTileLevelCap(tile, dpr);
+            }
+        });
+    }
+
     function syncMultiViewHlsBufferCaps() {
         const limits = getMvHlsBufferLimits(mvState.tiles.length);
         for (const tile of mvState.tiles) {
@@ -7588,13 +7675,11 @@
         if (tile.hls) {
             const hlsRef = tile.hls;
             try {
-                if (hlsRef.config?.capLevelToPlayerSize) {
-                    hlsRef.capLevelController?.detectPlayerSize?.();
-                }
+                scheduleMultiViewLevelCaps();
                 hlsRef.once(Hls.Events.LEVEL_UPDATED, () => {
                     if (tile.hls !== hlsRef || tile.soloSuspended) return;
                     const syncPos = hlsRef.liveSyncPosition;
-                    if (Number.isFinite(syncPos) && syncPos > 0 && Math.abs(tile.video.currentTime - syncPos) > 4) {
+                    if (Number.isFinite(syncPos) && syncPos > 0 && Math.abs(tile.video.currentTime - syncPos) > 6) {
                         try { tile.video.currentTime = syncPos; } catch {}
                     }
                 });
@@ -7706,18 +7791,34 @@
                 const limits = getMvHlsBufferLimits(mvState.tiles.length);
                 const hls = new Hls({
                     startLevel: -1,
-                    capLevelToPlayerSize: true,
+                    capLevelToPlayerSize: false,
+                    lowLatencyMode: false,
                     maxBufferLength: limits.maxBufferLength,
                     maxMaxBufferLength: limits.maxMaxBufferLength,
                     maxBufferSize: limits.maxBufferSize,
                     backBufferLength: 0,
+                    enableDateRangeMetadataCues: false,
+                    enableEmsgMetadataCues: false,
+                    enableID3MetadataCues: false,
+                    subtitleStreamController: undefined,
+                    subtitleTrackController: undefined,
+                    timelineController: undefined,
+                    emeController: undefined,
+                    cmcdController: undefined,
+                    contentSteeringController: undefined,
+                    interstitialsController: undefined,
                 });
                 tile.hls = hls;
                 hls.on(Hls.Events.MANIFEST_PARSED, () => {
                     if (signal.aborted || tile.hls !== hls) return;
                     tile.streamPrepared = true;
+                    updateTileLevelCap(tile);
                     syncSoloTileStreamState(tile);
                     updateTitle();
+                });
+                hls.on(Hls.Events.LEVELS_UPDATED, () => {
+                    if (signal.aborted || tile.hls !== hls) return;
+                    updateTileLevelCap(tile);
                 });
                 hls.on(Hls.Events.ERROR, (_, err) => {
                     if (!err.fatal || signal.aborted || tile.hls !== hls) return;
@@ -7824,6 +7925,7 @@
             }
         }
         syncMultiViewTilesUi();
+        syncSharedAudioContextIdle();
     }
 
     function clearSoloUiIdle() {
@@ -8166,20 +8268,19 @@
             lastPollAt: -Infinity,
         };
 
-        video.addEventListener('loadedmetadata', () => syncVideoAspectRatio(video));
+        video.addEventListener('loadedmetadata', () => {
+            syncVideoAspectRatio(video);
+            if (!video.paused && video.videoWidth > 0 && tile.state === 'connecting' && !tile.soloSuspended) {
+                tile.lastProgress = performance.now();
+                setTileStatus(tile, 'live');
+            }
+        });
         video.addEventListener('resize', () => syncVideoAspectRatio(video));
         video.addEventListener('playing', () => {
             syncVideoAspectRatio(video);
             tile.lastProgress = performance.now();
             setTileStatus(tile, 'live');
             syncSoloTileStreamState(tile);
-        });
-        video.addEventListener('timeupdate', () => {
-            if (video.currentTime !== tile.lastTime && !video.paused) {
-                tile.lastTime = video.currentTime;
-                tile.lastProgress = performance.now();
-                if (tile.state !== 'live' && video.videoWidth > 0) setTileStatus(tile, 'live');
-            }
         });
 
         prevBtn.addEventListener('click', (event) => {
@@ -8699,9 +8800,11 @@
 
     const mvStageResizeObserver = typeof ResizeObserver === 'function'
         ? new ResizeObserver(() => {
-            if (mvState.open && mvState.layout === 'focus' && mvState.tiles.length >= 2) {
+            if (!mvState.open) return;
+            if (mvState.layout === 'focus' && mvState.tiles.length >= 2) {
                 scheduleFocusStageLayout();
             }
+            scheduleMultiViewLevelCaps();
         })
         : null;
 
@@ -8789,6 +8892,7 @@
         syncSoloBackgroundStreams();
         syncMultiViewTilesUi();
         applyFocusStageLayout();
+        scheduleMultiViewLevelCaps();
         syncHudButtons();
         if (mvState.drawerOpen) renderMvDrawerList();
         publishHostState();
@@ -9409,6 +9513,45 @@
     const openTabRowMap = new Map();
     const followedRowMap = new Map();
 
+    function preloadDrawerRowImage(rec, imgUrl) {
+        if (!rec || !imgUrl) return;
+        rec.pendingImgUrl = null;
+        rec.targetImg = imgUrl;
+        const preload = new Image();
+        preload.referrerPolicy = 'no-referrer';
+        preload.onload = () => {
+            if (rec.targetImg === imgUrl) rec.img.src = imgUrl;
+        };
+        preload.src = imgUrl;
+    }
+
+    let drawerScrollRaf = 0;
+
+    function flushVisibleDrawerThumbnails() {
+        if (!mvState.open || !mvState.drawerOpen) return;
+        const listH = mvDrawerList.clientHeight;
+        if (listH <= 0) return;
+        const viewTop = mvDrawerList.scrollTop - 200;
+        const viewBot = mvDrawerList.scrollTop + listH + 200;
+        for (const map of [openTabRowMap, followedRowMap]) {
+            for (const rec of map.values()) {
+                if (!rec.pendingImgUrl || !rec.row.isConnected) continue;
+                const top = rec.row.offsetTop;
+                if (top + 56 >= viewTop && top <= viewBot) {
+                    preloadDrawerRowImage(rec, rec.pendingImgUrl);
+                }
+            }
+        }
+    }
+
+    mvDrawerList.addEventListener('scroll', () => {
+        if (!mvState.open || !mvState.drawerOpen || drawerScrollRaf) return;
+        drawerScrollRaf = requestAnimationFrame(() => {
+            drawerScrollRaf = 0;
+            flushVisibleDrawerThumbnails();
+        });
+    }, { passive: true });
+
     function syncDrawerRows(container, rowMap, items) {
         const nextSlugs = new Set(items.map((item) => item.slug));
         for (const [slug, rec] of rowMap) {
@@ -9417,6 +9560,10 @@
                 rowMap.delete(slug);
             }
         }
+
+        const listH = mvDrawerList.clientHeight;
+        const viewTop = mvDrawerList.scrollTop - 200;
+        const viewBot = mvDrawerList.scrollTop + listH + 200;
 
         for (const item of items) {
             let rec = rowMap.get(item.slug);
@@ -9437,6 +9584,7 @@
                 const img = document.createElement('img');
                 img.className = 'fpv-mv-thumb';
                 img.draggable = false;
+                img.loading = 'lazy';
                 img.decoding = 'async';
                 img.referrerPolicy = 'no-referrer';
                 img.src = item.imgUrl;
@@ -9469,6 +9617,7 @@
                     slug: item.slug,
                     label: item.label,
                     targetImg: item.imgUrl,
+                    pendingImgUrl: null,
                     row,
                     img,
                     nameEl,
@@ -9533,13 +9682,12 @@
                     rec.badgeEl.textContent = badgeText;
                 }
                 if (item.imgUrl && rec.targetImg !== item.imgUrl) {
-                    rec.targetImg = item.imgUrl;
-                    const preload = new Image();
-                    preload.referrerPolicy = 'no-referrer';
-                    preload.onload = () => {
-                        if (rec.targetImg === item.imgUrl) rec.img.src = item.imgUrl;
-                    };
-                    preload.src = item.imgUrl;
+                    const top = rec.row.offsetTop;
+                    if (listH <= 0 || (top + 56 >= viewTop && top <= viewBot)) {
+                        preloadDrawerRowImage(rec, item.imgUrl);
+                    } else {
+                        rec.pendingImgUrl = item.imgUrl;
+                    }
                 }
             }
         }
@@ -9672,6 +9820,7 @@
             };
             vid.muted = true;
             vid.pause();
+            syncSharedAudioContextIdle();
         }
     }
 
@@ -9784,7 +9933,7 @@
 
     function closeMultiView(options = {}) {
         if (!mvState.open) return;
-        const { fromPopState = false } = options;
+        const { fromPopState = false, willReopen = false } = options;
         const closedCount = mvState.tiles.length;
         if (closedCount > 0) saveLastMvSession();
 
@@ -9795,6 +9944,14 @@
         if (focusLayoutRaf) {
             cancelAnimationFrame(focusLayoutRaf);
             focusLayoutRaf = 0;
+        }
+        if (levelCapRaf) {
+            cancelAnimationFrame(levelCapRaf);
+            levelCapRaf = 0;
+        }
+        if (drawerScrollRaf) {
+            cancelAnimationFrame(drawerScrollRaf);
+            drawerScrollRaf = 0;
         }
         mvStageResizeObserver?.disconnect();
         clearFocusStageLayout();
@@ -9822,6 +9979,18 @@
         followedFetchController?.abort();
         statusProbeController?.abort();
         clearHostStateIfOwned();
+
+        if (mvStandaloneShell && !willReopen) {
+            const restoreTarget = mvReturnUrl || '/followed-cams/';
+            mvOriginRoom = null;
+            mvReturnUrl = null;
+            if (!fromPopState) {
+                location.assign(restoreTarget);
+            } else {
+                location.reload();
+            }
+            return;
+        }
 
         if (!fromPopState) {
             const restoreTarget = mvReturnUrl || '/followed-cams/';
@@ -10065,6 +10234,7 @@
             applyAudioFilter(live.video, room, { fromUserGesture: true });
         } else {
             live.video.muted = true;
+            syncSharedAudioContextIdle();
         }
         syncRoomVolumeUi();
     });
@@ -10149,6 +10319,16 @@
         const soloVisible = mvState.layout === 'solo' && !mvRoot.hasAttribute('data-solo-idle');
         for (const tile of [...mvState.tiles]) {
             const hiddenBySolo = tile.soloSuspended || (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug);
+            if (!document.hidden && !hiddenBySolo && !tile.video.paused) {
+                const curTime = tile.video.currentTime;
+                if (curTime !== tile.lastTime) {
+                    tile.lastTime = curTime;
+                    tile.lastProgress = now;
+                    if (tile.state !== 'live' && tile.video.videoWidth > 0) {
+                        setTileStatus(tile, 'live');
+                    }
+                }
+            }
             if (tile.state === 'live') {
                 if (!document.hidden && !hiddenBySolo) {
                     if (hoveredMvTile === tile || (soloVisible && tile.slug === mvState.focusedSlug)) {
@@ -10562,13 +10742,15 @@
     }
 
     function captureSiteTitle() {
-        for (const titleEl of document.querySelectorAll('head > title')) {
+        const titleEl = observedTitleEl?.isConnected ? observedTitleEl : document.querySelector('head > title');
+        if (titleEl) {
             const raw = titleEl.textContent;
-            if (!raw || STATUS_PREFIX_RE.test(raw)) continue;
-            if (!room) {
-                lastSiteTitle = raw;
-            } else {
-                roomDisplayName = extractRoomName(raw) || roomDisplayName;
+            if (raw && !STATUS_PREFIX_RE.test(raw)) {
+                if (!room) {
+                    lastSiteTitle = raw;
+                } else {
+                    roomDisplayName = extractRoomName(raw) || roomDisplayName;
+                }
             }
         }
         if (room && !roomDisplayName) {
@@ -10913,11 +11095,24 @@
         }
     }
 
+    function onSingleRoomWheel(event) {
+        if (!shown || !live?.video || !room || mvState.open) return;
+        if (hud.contains(event.target) || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
+        if (!isOnVideo(event, live.video)) return;
+        event.preventDefault();
+        const delta = event.deltaY < 0 ? 5 : -5;
+        const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
+        if (nextVol > 100) ensureAudioContext();
+        if (nextVol > 0 && live.video.muted) live.video.muted = false;
+        setRoomVolume(room, nextVol, true);
+    }
+
     function render() {
         const video = live && enabled ? live.video : null;
         if (shown && (shown.video !== video || shown.container !== video.parentElement)) {
             const oldVideo = shown.video;
             const oldContainer = shown.container;
+            oldContainer.removeEventListener('wheel', onSingleRoomWheel);
             oldContainer.removeAttribute(ATTRIBUTE);
             for (const el of shown.ancestors || []) el.removeAttribute('data-fpv-ancestor');
             restoreStyle(oldContainer, shown.containerStyle);
@@ -10951,6 +11146,7 @@
                 videoStyle: saveStyle(video, VIDEO_SAVE_PROPS),
             };
             container.setAttribute(ATTRIBUTE, '');
+            container.addEventListener('wheel', onSingleRoomWheel, { passive: false });
             video.controls = false;
             syncObservers();
         }
@@ -10978,7 +11174,7 @@
 
     function onProgress({ target: video }) {
         // The event also fires when a player is reset; only advancing frames count.
-        if (video.classList.contains('fpv-preview') || video.classList.contains('fpv-mv-video') || mvState.open) return;
+        if (mvState.open || video.classList.contains('fpv-preview') || video.classList.contains('fpv-mv-video')) return;
         if (live?.video === video && room && room === effectiveRoom()) {
             if (!video.paused && !video.ended && !video.seeking
                 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
@@ -11036,6 +11232,7 @@
     document.addEventListener('fullscreenchange', enforceLayout);
     for (const type of ['loadedmetadata', 'canplay', 'resize']) {
         document.addEventListener(type, ({ target }) => {
+            if (mvState.open || !room) return;
             if (shown && target === shown.video) enforceLayout();
             if (type !== 'resize' && target?.tagName === 'VIDEO') enforceHighestQuality();
         }, true);
@@ -11044,7 +11241,7 @@
     document.addEventListener('pause', ({ target }) => {
         // Without a click on the video or a key press, the site stopped it. Any other
         // click does not count, above all not the one on the link to this room.
-        if (target !== live?.video || pausedForMultiView || mvState.open) return;
+        if (mvState.open || target !== live?.video || pausedForMultiView) return;
         const now = performance.now();
         live.pausedByUser = now - lastInput < USER_INPUT_MS
             && now - live.lastProgress <= STALLED_MS * 2
@@ -11061,15 +11258,28 @@
     }
 
     document.addEventListener('volumechange', ({ target }) => {
-        if (target?.tagName === 'VIDEO' && !target.muted && pendingAudioVideos.has(target)) {
+        if (pendingAudioVideos.size > 0 && target?.tagName === 'VIDEO' && !target.muted && pendingAudioVideos.has(target)) {
             applyAudioFilter(target, pendingAudioVideos.get(target), { fromUserGesture: true });
+        }
+        if (!mvState.open && shown && live?.video && target === live.video) {
+            syncRoomVolumeUi();
         }
     }, true);
 
     for (const type of ['pointerdown', 'pointerup', 'keydown', 'keyup']) {
         document.addEventListener(type, (event) => {
-            if ((type === 'pointerdown' || type === 'keydown')
-                && (sharedAudioCtx?.state === 'suspended' || pendingAudioVideos.size > 0)) {
+            if (type === 'pointerup' || type === 'keyup') {
+                if (!live || mvState.open || hud.contains(event.target) || filterPanel.contains(event.target)
+                    || settingsBackdrop.contains(event.target)) return;
+                if (type === 'keyup') {
+                    const el = event.target instanceof Element ? event.target : null;
+                    if (el && (el.isContentEditable || el.closest('input, textarea, select'))) return;
+                    if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
+                } else if (!isOnVideo(event, live.video)) return;
+                lastInput = performance.now();
+                return;
+            }
+            if ((sharedAudioCtx?.state === 'suspended' && hasActiveWebAudioVideo()) || pendingAudioVideos.size > 0) {
                 ensureAudioContext();
                 flushPendingAudioVideos();
             }
@@ -11135,9 +11345,9 @@
                 updateSingleRoomStatsOsd();
                 return;
             }
-            if (!live || isMultiViewOpen() || hud.contains(event.target) || filterPanel.contains(event.target)
+            if (!live || mvState.open || hud.contains(event.target) || filterPanel.contains(event.target)
                 || settingsBackdrop.contains(event.target)) return;
-            if (type.startsWith('key')) {
+            if (type === 'keydown') {
                 if (isEditableTarget) return;
                 if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
             } else if (!isOnVideo(event, live.video)) return;
@@ -11145,26 +11355,8 @@
         }, true);
     }
 
-    document.addEventListener('volumechange', ({ target }) => {
-        if (shown && live?.video && target === live.video && !mvState.open) {
-            syncRoomVolumeUi();
-        }
-    }, true);
-
-    document.addEventListener('wheel', (event) => {
-        if (!shown || !live?.video || !room || mvState.open) return;
-        if (hud.contains(event.target) || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
-        if (!isOnVideo(event, live.video)) return;
-        event.preventDefault();
-        const delta = event.deltaY < 0 ? 5 : -5;
-        const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
-        if (nextVol > 100) ensureAudioContext();
-        if (nextVol > 0 && live.video.muted) live.video.muted = false;
-        setRoomVolume(room, nextVol, true);
-    }, { passive: false });
-
     document.addEventListener('play', ({ target }) => {
-        if (target !== live?.video) return;
+        if (mvState.open || target !== live?.video) return;
         const wasPausedByUser = live.pausedByUser;
         live.pausedByUser = false;
         live.stoppedSince = null;
@@ -11173,10 +11365,12 @@
     }, true);
 
     document.addEventListener('loadstart', ({ target }) => {
+        if (mvState.open) return;
         if (target?.tagName === 'VIDEO') resetVideoProgress(target);
     }, true);
 
     document.addEventListener('emptied', ({ target }) => {
+        if (mvState.open) return;
         if (target?.tagName === 'VIDEO') resetVideoProgress(target);
         if (target === previous) previous = null;    // reused for the new room
         if (target === live?.video) {
@@ -11188,7 +11382,7 @@
 
     for (const type of ['ended', 'error']) {
         document.addEventListener(type, ({ target }) => {
-            if (target !== live?.video) return;
+            if (mvState.open || target !== live?.video) return;
             update();
             if (live) setTimeout(update, BLACK_LIMIT_MS + 50);
         }, true);
@@ -11270,7 +11464,7 @@
             const nextPins = (spec.pinnedSlugs || []).join(',');
             if (curKey !== nextKey || mvState.layout !== spec.layout || mvState.focusedSlug !== spec.focusedSlug
                 || curPins !== nextPins) {
-                closeMultiView({ fromPopState: true });
+                closeMultiView({ fromPopState: true, willReopen: true });
                 openMultiView(spec.rooms, {
                     fromUrl: true,
                     layout: spec.layout,
@@ -11306,7 +11500,64 @@
             if (!isUpdatingMvUrl) checkPage();
         }, 150);
     });
-    document.addEventListener('DOMContentLoaded', checkPage, { once: true });
+
+    // Standalone Multi-View Shell: on direct ?mv=... URL loads (bookmarks / reloads),
+    // abort loading Chaturbate's hidden SPA once real Chaturbate HTML (not Cloudflare) is confirmed.
+    let standaloneBootObserver = null;
+
+    function tryActivateStandaloneMvShell() {
+        if (mvStandaloneShell || mvUrlBootChecked) {
+            standaloneBootObserver?.disconnect();
+            standaloneBootObserver = null;
+            return true;
+        }
+        if (!document.body) return false;
+        const titleText = document.querySelector('head > title')?.textContent || '';
+        if (!titleText || /just a moment|attention required|cloudflare|checking your browser/i.test(titleText)) {
+            return false;
+        }
+        if (document.querySelector('#challenge-running, #challenge-form, #cf-wrapper, script[src*="/cdn-cgi/challenge-platform/"]')) {
+            standaloneBootObserver?.disconnect();
+            standaloneBootObserver = null;
+            return true;
+        }
+        const isChaturbateHtml = /chaturbate/i.test(titleText)
+            || Boolean(document.querySelector('link[href*="mmcdn.com"], script[src*="mmcdn.com"]'));
+        if (!isChaturbateHtml) return false;
+
+        standaloneBootObserver?.disconnect();
+        standaloneBootObserver = null;
+        mvStandaloneShell = true;
+        try { window.stop(); } catch {}
+        try {
+            document.body.textContent = '';
+            for (const s of document.querySelectorAll('head > script')) s.remove();
+            document.documentElement.style.backgroundColor = '#05070a';
+            document.body.style.margin = '0';
+            document.body.style.backgroundColor = '#05070a';
+        } catch {}
+        tryBootMultiViewFromUrl();
+        return true;
+    }
+
+    const canUseStandaloneMvShell = Boolean(
+        parseMultiViewFromUrl()
+        && document.readyState === 'loading'
+        && /(?:^|;\s*)agreeterms=1(?:;|$)/.test(document.cookie)
+        && /(?:^|;\s*)csrftoken=[^;]+/.test(document.cookie)
+    );
+    if (canUseStandaloneMvShell && !tryActivateStandaloneMvShell() && document.documentElement) {
+        standaloneBootObserver = new MutationObserver(() => {
+            tryActivateStandaloneMvShell();
+        });
+        standaloneBootObserver.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        standaloneBootObserver?.disconnect();
+        standaloneBootObserver = null;
+        checkPage();
+    }, { once: true });
     window.addEventListener('load', checkPage, { once: true });
     checkPage();
     setInterval(checkPage, CHECK_INTERVAL_MS);
