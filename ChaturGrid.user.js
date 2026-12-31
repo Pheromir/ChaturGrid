@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.13.0
+// @version      1.13.1
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -733,7 +733,6 @@
     const MV_BUS_KEY = 'mvBusEvent';
     const MV_HOST_KEY = 'mvActiveHost';
     const MV_QUEUE_KEY = 'mvPendingQueue';
-    const MV_VOLUME_KEY = 'mvVolume';
     const MV_ONLY_PUBLIC_KEY = 'mvOnlyPublic';
     const MV_AUTO_REPLACE_KEY = 'mvAutoReplace';
     const MV_AUTO_REPLACE_EXCLUDE_KEY = 'mvAutoReplaceExcluded';
@@ -748,6 +747,7 @@
     const MV_UNAVAILABLE_POLL_MS = 20000;
     const MV_RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
     const MV_MAX_MEDIA_RECOVERIES = 2;
+    const MV_MAX_LIVE_LAG_SEC = 6; // skip ahead when a resumed tile is further behind than this
     const FETCH_TIMEOUT_MS = 10000;
     const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     const MAX_BACKUP_ENTRIES = 2000;
@@ -2912,6 +2912,7 @@
             background: rgba(255, 255, 255, 0.1);
         }
         .fpv-mv-drawer-list {
+            contain: strict;
             flex: 1 1 auto;
             overflow-y: auto;
             padding: 8px 10px 16px;
@@ -3895,7 +3896,6 @@
         return false;
     }
 
-    const PRIVATE_SORT_SELECTOR = '.thumbnail_label_c_private_show, .privateSpyBadge.spyTokens, .RoomCardLabelPill--private:not([href*="private_price"]), .RoomCardLabelPill--spy';
     const ANY_BADGE_SELECTOR = ROOM_STATUS_BADGES.map((b) => b.selector).join(', ');
     let listFilterLastSig = '';
     let mvCardBadgeSig = '';
@@ -5290,18 +5290,16 @@
 
     const audioVolRow = document.createElement('div');
     audioVolRow.className = 'fpv-filter-row';
-    const audioVolMeta = document.createElement('div');
-    audioVolMeta.className = 'fpv-filter-meta';
     const audioVolLbl = document.createElement('span');
+    audioVolLbl.className = 'fpv-filter-label';
     audioVolLbl.textContent = t('filter.audio.volume');
     audioVolLbl.title = t('filter.audio.volumeTitle');
     const audioVolVal = document.createElement('span');
     audioVolVal.className = 'fpv-filter-val';
     audioVolVal.textContent = '100%';
     audioVolVal.title = t('filter.dblClickReset');
-    audioVolMeta.append(audioVolLbl, audioVolVal);
     const audioVolInput = document.createElement('input');
-    audioVolInput.className = 'fpv-filter-range';
+    audioVolInput.className = 'fpv-filter-slider';
     audioVolInput.type = 'range';
     audioVolInput.min = '0';
     audioVolInput.max = '200';
@@ -5327,7 +5325,7 @@
     audioVolInput.addEventListener('dblclick', resetAudioVol);
     audioVolLbl.addEventListener('dblclick', resetAudioVol);
     audioVolVal.addEventListener('dblclick', resetAudioVol);
-    audioVolRow.append(audioVolMeta, audioVolInput);
+    audioVolRow.append(audioVolLbl, audioVolInput, audioVolVal);
 
     const audioModeRow = document.createElement('div');
     audioModeRow.className = 'fpv-audio-row';
@@ -5751,7 +5749,6 @@
             filterHideFollowed,
             filterHideInMv,
             listSortMode,
-            mvVolume: mvState.volume,
             mvOnlyPublic: mvState.onlyPublic,
             mvAutoReplace: mvState.autoReplace,
             mvAutoReplaceOfflineSec: arOfflineSec,
@@ -5874,11 +5871,6 @@
             mvHudAutoHide = parsed.mvHudAutoHide;
             GM_setValue(MV_HUD_AUTOHIDE_KEY, mvHudAutoHide);
             syncHudButtons();
-        }
-        if (typeof parsed.mvVolume === 'number' && Number.isFinite(parsed.mvVolume)) {
-            mvState.volume = Math.min(1, Math.max(0.05, parsed.mvVolume));
-            GM_setValue(MV_VOLUME_KEY, mvState.volume);
-            for (const tile of mvState.tiles) tile.video.volume = mvState.volume;
         }
         if (typeof parsed.mvOnlyPublic === 'boolean') {
             mvState.onlyPublic = parsed.mvOnlyPublic;
@@ -6140,9 +6132,18 @@
         if (!mvState.open && typeof syncRoomVolumeUi === 'function') syncRoomVolumeUi();
     }
 
+    // One wheel turn fires many events. Each one changes the volume at once, but saving waits for a
+    // short pause because every save writes the whole preset table.
+    const WHEEL_SAVE_DELAY_MS = 400;
+    const wheelSaveTimers = new Map(); // slug -> timer
+
     function setRoomFilter(roomName, rawFilter, persist = false, opts = {}) {
         const slug = roomName?.toLowerCase();
         if (!isValidRoomSlug(slug)) return;
+        if (persist && wheelSaveTimers.has(slug)) {
+            clearTimeout(wheelSaveTimers.get(slug));
+            wheelSaveTimers.delete(slug);
+        }
         if (persist || !opts.audioOnly || saveRoomAudioSettings) ensureRoomUid(slug);
         const storeKey = filterStorageKey(slug);
         if (!storeKey) return;
@@ -6204,6 +6205,20 @@
             ...opts,
         });
         return clamped;
+    }
+
+    function setRoomVolumeByWheel(roomName, volPct) {
+        const slug = roomName?.toLowerCase();
+        if (!isValidRoomSlug(slug)) return;
+        setRoomVolume(slug, volPct, false);
+        if (!saveRoomAudioSettings) return;
+        clearTimeout(wheelSaveTimers.get(slug));
+        wheelSaveTimers.set(slug, setTimeout(() => saveWheelVolume(slug), WHEEL_SAVE_DELAY_MS));
+    }
+
+    function saveWheelVolume(slug) {
+        clearTimeout(wheelSaveTimers.get(slug));
+        if (wheelSaveTimers.delete(slug)) setRoomVolume(slug, getRoomFilter(slug).vol, true);
     }
 
     if (typeof GM_addValueChangeListener === 'function') {
@@ -6363,7 +6378,6 @@
     let lastClosedOriginRoom = null;
     let lastClosedReturnUrl = null;
     let pendingMvHistoryPush = false;
-    let mvPushedHistory = false;
     let suppressMvUrlSync = false;
     let isUpdatingMvUrl = false;
     let mvUrlBootChecked = false;
@@ -6393,7 +6407,6 @@
         activeSlug: null,
         focusedSlug: null,
         audioSlug: null,
-        volume: Math.min(1, Math.max(0.05, Number(GM_getValue(MV_VOLUME_KEY, 1)) || 1)),
         tiles: [],
     };
     let soloIdleTimer = null;
@@ -6423,6 +6436,7 @@
                 syncMultiViewTileAudioUi(tile);
             } else {
                 applyVideoFilter(tile.video, tile.slug, tileOpts);
+                scheduleMultiViewLevelCapsDebounced();
             }
             return;
         }
@@ -6432,6 +6446,7 @@
                 : {};
             applyVideoFilter(tile.video, tile.slug, tileOpts);
         }
+        scheduleMultiViewLevelCapsDebounced();
         syncMultiViewTilesUi();
         syncSharedAudioContextIdle();
     };
@@ -6560,7 +6575,6 @@
         try {
             if (shouldPush) {
                 history.pushState(stateObj, '', desired);
-                mvPushedHistory = true;
             } else {
                 history.replaceState(stateObj, '', desired);
             }
@@ -6593,7 +6607,9 @@
             return { slug: trimmed.toLowerCase(), label: trimmed };
         }
         try {
-            const url = new URL(trimmed, location.origin);
+            // Without a scheme a pasted address would be read as a path of the current page.
+            const hasBareHost = /^(?:[\w-]+\.)*chaturbate\.com\//i.test(trimmed);
+            const url = new URL(hasBareHost ? `https://${trimmed}` : trimmed, location.origin);
             const host = url.hostname.toLowerCase();
             if ((url.protocol !== 'https:' && url.protocol !== 'http:')
                 || (host !== 'chaturbate.com' && !host.endsWith('.chaturbate.com'))) {
@@ -6749,6 +6765,7 @@
     }
 
     function handleTabPageHide() {
+        for (const slug of [...wheelSaveTimers.keys()]) saveWheelVolume(slug);
         if (mvState.open && mvState.tiles.length > 0) saveLastMvSession();
         clearHostStateIfOwned();
         if (room || lastAnnouncedSignature) {
@@ -7584,16 +7601,28 @@
         };
     }
 
+    const LEVEL_CAP_RESIZE_DELAY_MS = 250;
     let levelCapRaf = 0;
+    let levelCapResizeTimer = 0;
 
-    function computeTileMaxLevel(levels, mediaW, mediaH) {
+    // Lowest level that covers the shown picture. A portrait stream in a wide tile is only as tall
+    // as the tile, so it needs less than the longer side of the tile; cover or zoom scale it up.
+    function computeTileMaxLevel(levels, mediaW, mediaH, { cover = false, rotated = false, zoom = 1 } = {}) {
         if (!Array.isArray(levels) || !levels.length) return -1;
         let maxLevel = levels.length - 1;
         const maxDim = Math.max(mediaW, mediaH);
+        const [boxW, boxH] = rotated ? [mediaH, mediaW] : [mediaW, mediaH];
         for (let i = 0; i < levels.length; i += 1) {
             const l = levels[i];
             const next = levels[i + 1];
-            if ((l.width >= maxDim || l.height >= maxDim)
+            let needed = maxDim * zoom;
+            if (l.width > 0 && l.height > 0) {
+                const shownW = cover
+                    ? Math.max(boxW, boxH * l.width / l.height)
+                    : Math.min(boxW, boxH * l.width / l.height);
+                needed = Math.max(shownW, shownW * l.height / l.width) * zoom;
+            }
+            if (Math.max(l.width, l.height) >= needed
                 && (!next || l.width !== next.width || l.height !== next.height)) {
                 maxLevel = i;
                 break;
@@ -7608,7 +7637,12 @@
         const w = tile.el.clientWidth * dpr;
         const h = tile.el.clientHeight * dpr;
         if (w <= 0 || h <= 0) return;
-        const nextCap = computeTileMaxLevel(hls.levels, w, h);
+        const { fit, rot, z } = getRoomFilter(tile.slug);
+        const nextCap = computeTileMaxLevel(hls.levels, w, h, {
+            cover: fit === 'cover',
+            rotated: rot === 90 || rot === 270,
+            zoom: z / 100,
+        });
         const prevCap = hls.autoLevelCapping;
         if (nextCap !== prevCap) {
             hls.autoLevelCapping = nextCap;
@@ -7619,6 +7653,10 @@
     }
 
     function scheduleMultiViewLevelCaps() {
+        if (levelCapResizeTimer) {
+            clearTimeout(levelCapResizeTimer);
+            levelCapResizeTimer = 0;
+        }
         if (!mvState.open || levelCapRaf) return;
         levelCapRaf = requestAnimationFrame(() => {
             levelCapRaf = 0;
@@ -7628,6 +7666,15 @@
                 updateTileLevelCap(tile, dpr);
             }
         });
+    }
+
+    function scheduleMultiViewLevelCapsDebounced() {
+        if (!mvState.open) return;
+        clearTimeout(levelCapResizeTimer);
+        levelCapResizeTimer = setTimeout(() => {
+            levelCapResizeTimer = 0;
+            scheduleMultiViewLevelCaps();
+        }, LEVEL_CAP_RESIZE_DELAY_MS);
     }
 
     function syncMultiViewHlsBufferCaps() {
@@ -7649,6 +7696,23 @@
             && tile.slug !== mvState.focusedSlug
             && tile.slug !== mvState.audioSlug
         );
+    }
+
+    // Tiles pause in Solo, and browsers pause muted videos in hidden tabs. hls.js does not catch up
+    // by itself, so skip what was missed instead of staying behind.
+    function skipTileToLive(tile) {
+        const syncPos = tile.hls?.liveSyncPosition;
+        if (Number.isFinite(syncPos) && syncPos > 0 && Math.abs(tile.video.currentTime - syncPos) > MV_MAX_LIVE_LAG_SEC) {
+            try { tile.video.currentTime = syncPos; } catch {}
+        }
+    }
+
+    // The live position is only reliable after the next playlist refresh.
+    function skipTileToLiveOnUpdate(tile) {
+        const hls = tile.hls;
+        hls?.once(Hls.Events.LEVEL_UPDATED, () => {
+            if (tile.hls === hls && !tile.soloSuspended) skipTileToLive(tile);
+        });
     }
 
     function syncSoloTileStreamState(tile) {
@@ -7676,13 +7740,8 @@
             const hlsRef = tile.hls;
             try {
                 scheduleMultiViewLevelCaps();
-                hlsRef.once(Hls.Events.LEVEL_UPDATED, () => {
-                    if (tile.hls !== hlsRef || tile.soloSuspended) return;
-                    const syncPos = hlsRef.liveSyncPosition;
-                    if (Number.isFinite(syncPos) && syncPos > 0 && Math.abs(tile.video.currentTime - syncPos) > 6) {
-                        try { tile.video.currentTime = syncPos; } catch {}
-                    }
-                });
+                skipTileToLiveOnUpdate(tile);
+                hlsRef.config.autoStartLoad = true;
                 hlsRef.startLoad(-1, true);
             } catch {}
         }
@@ -7732,7 +7791,14 @@
         }
     }
 
+    // True while a broken stream waits for its next attempt, not for rooms that are away or private.
+    function isWaitingForReconnect(tile) {
+        return tile.state === 'retry' && tile.reconnectAttempts > 0;
+    }
+
     function applyNonPublicTileStatus(tile, data) {
+        tile.reconnectAttempts = 0;
+        tile.reconnectAfter = 0;
         const status = String(data?.room_status || '').toLowerCase();
         if (status === 'private') {
             setTileStatus(tile, 'private', t('tile.private', { label: tile.label }));
@@ -7757,6 +7823,13 @@
         tile.reconnectAfter = performance.now() + delay;
         destroyTileStream(tile);
         setTileStatus(tile, 'retry', message || t('tile.retrying', { label: tile.label }));
+    }
+
+    // The status request itself failed (offline, rate limit). Skip the short delays so that many
+    // tiles do not make it worse.
+    function scheduleTileStatusRetry(tile) {
+        tile.reconnectAttempts = Math.max(tile.reconnectAttempts || 0, 2);
+        scheduleTileBackoffRetry(tile);
     }
 
     async function connectTileStream(tile, { resetBackoff = false } = {}) {
@@ -7814,6 +7887,8 @@
                     tile.streamPrepared = true;
                     updateTileLevelCap(tile);
                     syncSoloTileStreamState(tile);
+                    // hls.js starts loading right after this event, which would undo stopLoad().
+                    hls.config.autoStartLoad = !tile.soloSuspended;
                     updateTitle();
                 });
                 hls.on(Hls.Events.LEVELS_UPDATED, () => {
@@ -7825,6 +7900,8 @@
                     if (err.type === Hls.ErrorTypes.MEDIA_ERROR && tile.mediaRecoveryAttempts < MV_MAX_MEDIA_RECOVERIES) {
                         tile.mediaRecoveryAttempts += 1;
                         hls.recoverMediaError();
+                        // Attaching the video again leaves it paused.
+                        if (!tile.soloSuspended) tile.video.play().catch(() => {});
                         return;
                     }
                     scheduleTileBackoffRetry(tile);
@@ -7854,7 +7931,7 @@
             }
         } catch {
             if (!signal.aborted && mvState.open && mvState.tiles.includes(tile)) {
-                scheduleTileBackoffRetry(tile);
+                scheduleTileStatusRetry(tile);
             }
         }
     }
@@ -7880,8 +7957,9 @@
                 applyNonPublicTileStatus(tile, data);
             }
         } catch {
-            if (mvState.open && mvState.tiles.includes(tile) && tile.state === 'connecting') {
-                scheduleTileBackoffRetry(tile);
+            if (mvState.open && mvState.tiles.includes(tile)
+                && (tile.state === 'connecting' || isWaitingForReconnect(tile))) {
+                scheduleTileStatusRetry(tile);
             }
         } finally {
             tile.statusPollInFlight = false;
@@ -8406,7 +8484,7 @@
             const curVol = getRoomFilter(tile.slug).vol;
             const nextVol = Math.min(200, Math.max(0, curVol + delta));
             if (nextVol > 100) ensureAudioContext();
-            setRoomVolume(tile.slug, nextVol, true);
+            setRoomVolumeByWheel(tile.slug, nextVol);
             flashTileVolume(tile, nextVol);
         }, { passive: false });
 
@@ -8804,7 +8882,8 @@
             if (mvState.layout === 'focus' && mvState.tiles.length >= 2) {
                 scheduleFocusStageLayout();
             }
-            scheduleMultiViewLevelCaps();
+            // Wait until dragging ends, a higher cap drops and reloads the buffer each time.
+            scheduleMultiViewLevelCapsDebounced();
         })
         : null;
 
@@ -9565,6 +9644,14 @@
         const viewTop = mvDrawerList.scrollTop - 200;
         const viewBot = mvDrawerList.scrollTop + listH + 200;
 
+        // Read every position before the first write. Reading after each changed row would
+        // force one layout per row.
+        const newImageTops = new Map();
+        for (const item of items) {
+            const rec = rowMap.get(item.slug);
+            if (rec && item.imgUrl && rec.targetImg !== item.imgUrl) newImageTops.set(item.slug, rec.row.offsetTop);
+        }
+
         for (const item of items) {
             let rec = rowMap.get(item.slug);
             const badgeText = item.selected ? t('drawer.rowActive') : '+';
@@ -9681,8 +9768,8 @@
                 if (rec.badgeEl.textContent !== badgeText) {
                     rec.badgeEl.textContent = badgeText;
                 }
-                if (item.imgUrl && rec.targetImg !== item.imgUrl) {
-                    const top = rec.row.offsetTop;
+                const top = newImageTops.get(item.slug);
+                if (top !== undefined) {
                     if (listH <= 0 || (top + 56 >= viewTop && top <= viewBot)) {
                         preloadDrawerRowImage(rec, item.imgUrl);
                     } else {
@@ -9867,7 +9954,6 @@
                 ? returnUrl
                 : (fromUrl && addrRoom ? '/followed-cams/' : stripped);
             pendingMvHistoryPush = !fromUrl;
-            if (fromUrl) mvPushedHistory = false;
             pauseUnderlyingSingleRoom();
         }
         mvState.open = true;
@@ -9937,13 +10023,16 @@
         const closedCount = mvState.tiles.length;
         if (closedCount > 0) saveLastMvSession();
 
-        mvPushedHistory = false;
         pendingMvHistoryPush = false;
         hoveredMvTile = null;
         clearSoloUiIdle();
         if (focusLayoutRaf) {
             cancelAnimationFrame(focusLayoutRaf);
             focusLayoutRaf = 0;
+        }
+        if (levelCapResizeTimer) {
+            clearTimeout(levelCapResizeTimer);
+            levelCapResizeTimer = 0;
         }
         if (levelCapRaf) {
             cancelAnimationFrame(levelCapRaf);
@@ -10262,7 +10351,7 @@
         const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
         if (nextVol > 100) ensureAudioContext();
         if (nextVol > 0 && live?.video?.muted) live.video.muted = false;
-        setRoomVolume(room, nextVol, true);
+        setRoomVolumeByWheel(room, nextVol);
     }, { passive: false });
 
     sendMvBtn.addEventListener('click', () => {
@@ -10318,7 +10407,9 @@
         }
         const soloVisible = mvState.layout === 'solo' && !mvRoot.hasAttribute('data-solo-idle');
         for (const tile of [...mvState.tiles]) {
-            const hiddenBySolo = tile.soloSuspended || (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug);
+            // The tile that provides the sound keeps playing behind Solo and needs the same checks.
+            const hiddenBySolo = tile.soloSuspended
+                || (mvState.layout === 'solo' && tile.slug !== mvState.focusedSlug && tile.slug !== mvState.audioSlug);
             if (!document.hidden && !hiddenBySolo && !tile.video.paused) {
                 const curTime = tile.video.currentTime;
                 if (curTime !== tile.lastTime) {
@@ -10355,7 +10446,8 @@
                     ? PRIVATE_POLL_MS
                     : MV_UNAVAILABLE_POLL_MS;
                 const backoffReady = now >= (tile.reconnectAfter || 0);
-                if (backoffReady && now - tile.lastPollAt >= pollInterval) {
+                // A broken stream follows its own backoff, everything else the regular interval.
+                if (backoffReady && (isWaitingForReconnect(tile) || now - tile.lastPollAt >= pollInterval)) {
                     checkTileRemoteStatus(tile);
                 }
             }
@@ -11104,7 +11196,7 @@
         const nextVol = Math.min(200, Math.max(0, getRoomFilter(room).vol + delta));
         if (nextVol > 100) ensureAudioContext();
         if (nextVol > 0 && live.video.muted) live.video.muted = false;
-        setRoomVolume(room, nextVol, true);
+        setRoomVolumeByWheel(room, nextVol);
     }
 
     function render() {
@@ -11400,6 +11492,8 @@
             for (const tile of mvState.tiles) {
                 if (tile.soloSuspended) continue;
                 tile.lastProgress = now;
+                skipTileToLive(tile);
+                skipTileToLiveOnUpdate(tile);
                 if ((tile.state === 'live' || tile.streamPrepared) && tile.video.paused) {
                     tile.video.play().catch(() => {});
                 }
