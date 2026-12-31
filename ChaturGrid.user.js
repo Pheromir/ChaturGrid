@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.13.2
+// @version      1.13.3
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -322,6 +322,11 @@
             // Room Status Labels
             'status.password': 'Password',
             'status.public': 'Public',
+            'status.hiddenWatching': 'Ticket (watching)',
+            'status.privateWatching': 'Private (watching)',
+            'status.groupWatching': 'Group (watching)',
+            'status.passwordWatching': 'Password (unlocked)',
+            'status.watching': 'Watching',
             'status.away': 'Away',
             'status.private': 'Private',
             'status.hidden': 'Ticket / Hidden',
@@ -625,6 +630,11 @@
             // Room Status Labels
             'status.password': 'Passwort',
             'status.public': 'Public',
+            'status.hiddenWatching': 'Ticket (aktiv)',
+            'status.privateWatching': 'Privat (aktiv)',
+            'status.groupWatching': 'Group Show (aktiv)',
+            'status.passwordWatching': 'Passwort (frei)',
+            'status.watching': 'Aktiv',
             'status.away': 'Abwesend',
             'status.private': 'Privat',
             'status.hidden': 'Ticket / Hidden',
@@ -3174,6 +3184,20 @@
         return false;
     }
 
+    function isPlayableRoomStatus(rawStatus) {
+        const s = String(rawStatus || '').trim().toLowerCase();
+        return s === 'public' || s === 'watching' || s.endsWith('_watching');
+    }
+
+    function isStreamableRoomInfo(data) {
+        if (!data?.success || !isPlayableRoomStatus(data.room_status) || !data.url) return false;
+        try {
+            return new URL(data.url).protocol === 'https:';
+        } catch {
+            return false;
+        }
+    }
+
     function getCsrfToken() {
         return document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || '';
     }
@@ -3252,11 +3276,10 @@
         video.addEventListener('ended', () => fail('ended'), { signal });
 
         try {
-            // Ask the site for this room's public stream without opening a chat.
+            // Ask the site for this room's playable stream without opening a chat.
             const data = await fetchRoomStreamInfo(name, signal);
             if (signal.aborted || !active()) return;
-            if (!data.success || data.room_status !== 'public' || !data.url
-                || new URL(data.url).protocol !== 'https:') return fail('no public stream');
+            if (!isStreamableRoomInfo(data)) return fail('no playable stream');
 
             original.after(video);
             if (typeof Hls !== 'undefined' && Hls.isSupported()) {
@@ -3961,7 +3984,7 @@
             if (stateRoom.has_password === true) status = 'password';
             else status = String(stateRoom.current_show || '').trim().toLowerCase();
         }
-        if (!status || status === 'public') return null;
+        if (!status || isPlayableRoomStatus(status)) return null;
         if (status === 'private') {
             return { kind: 'private', label: t('card.livePrivate'), isPrivateLike: true, fromLive };
         }
@@ -7792,15 +7815,6 @@
         syncVideoAspectRatio(tile.video);
     }
 
-    function isStreamableRoomInfo(data) {
-        if (!data?.success || String(data.room_status || '').toLowerCase() !== 'public' || !data.url) return false;
-        try {
-            return new URL(data.url).protocol === 'https:';
-        } catch {
-            return false;
-        }
-    }
-
     // True while a broken stream waits for its next attempt, not for rooms that are away or private.
     function isWaitingForReconnect(tile) {
         return tile.state === 'retry' && tile.reconnectAttempts > 0;
@@ -9086,12 +9100,21 @@
     }
 
     function describeRoomStatus(rawStatus, hasPassword = false) {
-        if (hasPassword || rawStatus === 'password protected' || rawStatus === 'password') {
+        const s = String(rawStatus || '').trim().toLowerCase();
+        if (isPlayableRoomStatus(s)) {
+            if (s === 'public') return { icon: '🟢', text: t('status.public'), rank: 0, streamable: true };
+            if (s === 'hidden_watching') return { icon: '🟢', text: t('status.hiddenWatching'), rank: 0, streamable: true };
+            if (s === 'private_watching') return { icon: '🟢', text: t('status.privateWatching'), rank: 0, streamable: true };
+            if (s === 'group_watching') return { icon: '🟢', text: t('status.groupWatching'), rank: 0, streamable: true };
+            if (s === 'password_watching' || s === 'password protected_watching') {
+                return { icon: '🟢', text: t('status.passwordWatching'), rank: 0, streamable: true };
+            }
+            return { icon: '🟢', text: t('status.watching'), rank: 0, streamable: true };
+        }
+        if (hasPassword || s === 'password protected' || s === 'password') {
             return { icon: '🔒', text: t('status.password'), rank: 2, streamable: false };
         }
-        switch (String(rawStatus || '').toLowerCase()) {
-            case 'public':
-                return { icon: '🟢', text: t('status.public'), rank: 0, streamable: true };
+        switch (s) {
             case 'away':
                 return { icon: '🟡', text: t('status.away'), rank: 1, streamable: false };
             case 'private':
@@ -9116,17 +9139,21 @@
 
     function resolveEffectiveRoomStatus(slug, fallbackShow = '', hasPassword = false) {
         const clean = slug?.toLowerCase();
+        const cached = clean ? liveRoomStatuses.get(clean) : null;
+        const cachedPlayable = isPlayableRoomStatus(cached?.status);
+        const cacheTtl = cachedPlayable ? 45000 : 90000;
+        const cachedFresh = Boolean(cached && Date.now() - cached.ts < cacheTtl);
         const activeTile = clean ? mvState.tiles.find((t) => t.slug === clean) : null;
         if (activeTile) {
-            if (activeTile.state === 'live') return describeRoomStatus('public', false);
+            if (activeTile.state === 'live') {
+                return describeRoomStatus(cachedFresh && cachedPlayable ? cached.status : 'public', false);
+            }
             if (activeTile.state === 'private') return describeRoomStatus('private', false);
             if (activeTile.state === 'offline') return describeRoomStatus('offline', false);
             if (activeTile.state === 'locked') return describeRoomStatus('password protected', true);
         }
-        const cached = clean ? liveRoomStatuses.get(clean) : null;
-        const cacheTtl = cached?.status === 'public' ? 45000 : 90000;
-        if (cached && Date.now() - cached.ts < cacheTtl) {
-            return describeRoomStatus(cached.status, hasPassword && cached.status !== 'public');
+        if (cachedFresh) {
+            return describeRoomStatus(cached.status, hasPassword && !cachedPlayable);
         }
         if (clean && clean === room) {
             const localStatus = iconToStatusString(getRoomStatusIcon());
@@ -10787,7 +10814,7 @@
         if (!waitingAfterPrivate) return;
 
         const now = performance.now();
-        if (polledRoomStatus === 'public' && publicSince !== null) {
+        if (isPlayableRoomStatus(polledRoomStatus) && publicSince !== null) {
             if (document.hidden && hasPreparedStream() && !hasBlockingRoomStatus()) {
                 log('background stream already prepared after private show');
                 resetPrivateWatch();
@@ -10856,7 +10883,7 @@
             return live.pausedByUser ? '⏸️' : '🟢';
         }
         if (polledRoomStatus === 'offline') return '🔴';
-        if (polledRoomStatus === 'public' && publicSince !== null) return '🟡';
+        if (isPlayableRoomStatus(polledRoomStatus) && publicSince !== null) return '🟡';
         const notifier = document.querySelector(STATUS_NOTIFIER);
         const notifierShown = Boolean(notifier && isVisible(notifier));
         if ((notifierShown && notifier.querySelector('.roomStatusNotifier__header[data-testid="room-offline"]'))
@@ -10882,7 +10909,7 @@
             const status = readInitialDossierStatus();
             if (status === 'offline') return '🔴';
             if (status === 'private' || status === 'hidden' || status === 'password protected') return '🔒';
-            if (status === 'public') return '🟢';
+            if (isPlayableRoomStatus(status)) return '🟢';
         }
         return '🟡';
     }
