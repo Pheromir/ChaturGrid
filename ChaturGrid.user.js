@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.13.1
+// @version      1.13.2
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -316,6 +316,7 @@
             'tile.retrying': '🟡 {label} – retrying connection…',
             'tile.arSearching': 'Finding next free followed cam…',
             'tile.arCountdown': 'Auto-replacing in {sec}s…',
+            'tile.arNoCandidate': 'No free followed cam · retry in {sec}s',
             'tile.arPinned': '📌 Pinned – auto-replace skipped',
 
             // Room Status Labels
@@ -618,6 +619,7 @@
             'tile.retrying': '🟡 {label} – Verbindungsversuch…',
             'tile.arSearching': 'Suche nächste freie gefolgte Cam…',
             'tile.arCountdown': 'Auto-Replace in {sec}s…',
+            'tile.arNoCandidate': 'Keine freie gefolgte Cam · neu in {sec}s',
             'tile.arPinned': '📌 Angepinnt – Auto-Replace pausiert',
 
             // Room Status Labels
@@ -6385,6 +6387,7 @@
     let hoveredCardThumb = null;
     let lastAnnouncedSignature = '';
     let followedFetchController = null;
+    let followedFetchPromise = null;
     let statusProbeController = null;
     let lastDrawerRefreshAt = -Infinity;
     let lastFollowedFetchAt = -Infinity;
@@ -7337,7 +7340,10 @@
         GM_setValue(MV_AUTO_REPLACE_KEY, mvState.autoReplace);
         syncDrawerControlStates();
         if (!mvState.autoReplace) {
-            for (const tile of mvState.tiles) abortTileAutoReplace(tile);
+            for (const tile of mvState.tiles) {
+                abortTileAutoReplace(tile);
+                tile.arNoCandidate = false;
+            }
         }
         for (const tile of mvState.tiles) refreshTileStatusDisplay(tile);
         showToast(mvState.autoReplace
@@ -7549,7 +7555,9 @@
                 const remSec = Math.max(0, Math.ceil((limitMs - (now - tile.unavailableSince)) / 1000));
                 subLine.textContent = tile.autoReplacing
                     ? t('tile.arSearching')
-                    : t('tile.arCountdown', { sec: remSec });
+                    : (tile.arNoCandidate
+                        ? t('tile.arNoCandidate', { sec: remSec })
+                        : t('tile.arCountdown', { sec: remSec }));
             }
             tile.statusEl.append(subLine);
         }
@@ -7562,6 +7570,7 @@
             abortTileAutoReplace(tile);
             tile.unavailableSince = null;
             tile.unavailableReason = null;
+            tile.arNoCandidate = false;
             if (state === 'live') {
                 tile.reconnectAttempts = 0;
                 tile.reconnectAfter = 0;
@@ -7571,6 +7580,7 @@
             if (tile.unavailableReason !== state) {
                 tile.unavailableSince = performance.now();
                 tile.unavailableReason = state;
+                tile.arNoCandidate = false;
             }
         }
         if (state !== 'connecting' && state !== 'live') tile.streamPrepared = false;
@@ -8331,6 +8341,7 @@
             unavailableSince: null,
             unavailableReason: null,
             autoReplacing: false,
+            arNoCandidate: false,
             streamPrepared: false,
             soloSuspended: false,
             soloSuspendedAt: 0,
@@ -8407,8 +8418,10 @@
             tile.pinned = !tile.pinned;
             if (tile.pinned) {
                 abortTileAutoReplace(tile);
+                tile.arNoCandidate = false;
             } else if (tile.unavailableSince !== null) {
                 tile.unavailableSince = performance.now();
+                tile.arNoCandidate = false;
             }
             syncMultiViewTilesUi();
             refreshTileStatusDisplay(tile);
@@ -9111,7 +9124,8 @@
             if (activeTile.state === 'locked') return describeRoomStatus('password protected', true);
         }
         const cached = clean ? liveRoomStatuses.get(clean) : null;
-        if (cached && Date.now() - cached.ts < 45000) {
+        const cacheTtl = cached?.status === 'public' ? 45000 : 90000;
+        if (cached && Date.now() - cached.ts < cacheTtl) {
             return describeRoomStatus(cached.status, hasPassword && cached.status !== 'public');
         }
         if (clean && clean === room) {
@@ -9376,40 +9390,58 @@
     }
 
     async function fetchFollowedOnlineRooms(triggerProbe = true) {
-        followedFetchController?.abort();
+        if (followedFetchPromise) {
+            const ok = await followedFetchPromise;
+            if (triggerProbe && mvState.open && mvState.drawerOpen) {
+                probeDrawerRoomStatuses();
+            }
+            return ok;
+        }
         const controller = new AbortController();
         followedFetchController = controller;
-        lastFollowedFetchAt = performance.now();
-        try {
-            const resp = await fetchWithTimeout(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
-                headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                cache: 'no-store',
-                signal: controller.signal,
-            }, FETCH_TIMEOUT_MS);
-            if (!resp.ok) {
+        let run;
+        run = (async () => {
+            try {
+                const resp = await fetchWithTimeout(`/api/ts/roomlist/room-list/?follow=true&limit=90&offset=0&_=${Date.now()}`, {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    cache: 'no-store',
+                    signal: controller.signal,
+                }, FETCH_TIMEOUT_MS);
+                if (!resp.ok) {
+                    if (triggerProbe && !controller.signal.aborted && mvState.open && mvState.drawerOpen) {
+                        probeDrawerRoomStatuses();
+                    }
+                    return false;
+                }
+                const data = await resp.json();
+                if (controller.signal.aborted || !Array.isArray(data?.rooms)) return false;
+                lastFollowedFetchAt = performance.now();
+                followedRoomsCache = data.rooms.map((r, idx) => ({ ...r, _origIdx: idx }));
+                for (const r of followedRoomsCache) {
+                    if (r?.username) setKnownFollowState(r.username, true, { broadcast: false });
+                }
+                sortFollowedRoomsInPlace();
+                if (mvState.open && mvState.drawerOpen) {
+                    scheduleMvDrawerRender();
+                    if (triggerProbe) probeDrawerRoomStatuses();
+                }
+                return true;
+            } catch {
                 if (triggerProbe && !controller.signal.aborted && mvState.open && mvState.drawerOpen) {
                     probeDrawerRoomStatuses();
                 }
-                return;
+                return false;
+            } finally {
+                if (followedFetchPromise === run) followedFetchPromise = null;
+                if (followedFetchController === controller) followedFetchController = null;
             }
-            const data = await resp.json();
-            if (controller.signal.aborted || !Array.isArray(data?.rooms)) return;
-            lastFollowedFetchAt = performance.now();
-            followedRoomsCache = data.rooms.map((r, idx) => ({ ...r, _origIdx: idx }));
-            for (const r of followedRoomsCache) {
-                if (r?.username) setKnownFollowState(r.username, true, { broadcast: false });
-            }
-            sortFollowedRoomsInPlace();
-            if (mvState.open && mvState.drawerOpen) {
-                scheduleMvDrawerRender();
-                if (triggerProbe) probeDrawerRoomStatuses();
-            }
-        } catch {
-            if (triggerProbe && !controller.signal.aborted && mvState.open && mvState.drawerOpen) {
-                probeDrawerRoomStatuses();
-            }
-        }
+        })();
+        followedFetchPromise = run;
+        return run;
     }
+
+    const AR_PROBE_BATCH_SIZE = 4;
+    const AR_MAX_CANDIDATES = 40;
 
     async function autoReplaceTileWithFollowed(tile) {
         if (!mvState.open || !mvState.autoReplace || tile.autoReplacing || tile.pinned) return;
@@ -9419,6 +9451,7 @@
         const arSignal = arController.signal;
         tile.autoReplaceController = arController;
         tile.autoReplacing = true;
+        tile.arNoCandidate = false;
         refreshTileStatusDisplay(tile);
 
         const isStillEligible = () => !arSignal.aborted
@@ -9431,6 +9464,7 @@
             && !tile.streamPrepared;
 
         let replaced = false;
+        const beforeStatusVer = liveRoomStatusVersion;
         try {
             // Freshly re-check the target tile before replacing it: if it recovered to public, reconnect it instead.
             try {
@@ -9456,23 +9490,42 @@
                 if (ts < cutoff) recentlyReplacedOut.delete(slug);
             }
 
-            const candidates = followedRoomsCache.filter((r) => {
+            const primaryCandidates = [];
+            const fallbackCandidates = [];
+            for (const r of followedRoomsCache) {
                 const slug = String(r.username || '').toLowerCase();
-                if (!isValidRoomSlug(slug) || recentlyReplacedOut.has(slug) || isAutoReplaceExcluded(slug)) return false;
-                if (mvState.tiles.some((t) => t.slug === slug) || inFlightAutoReplaceCandidates.has(slug)) return false;
-                return resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable;
-            });
+                if (!isValidRoomSlug(slug) || slug === tile.slug || isAutoReplaceExcluded(slug)) continue;
+                if (mvState.tiles.some((t) => t.slug === slug) || inFlightAutoReplaceCandidates.has(slug)) continue;
+                if (!resolveEffectiveRoomStatus(slug, r.current_show || r.label, r.has_password).streamable) continue;
+                if (recentlyReplacedOut.has(slug)) fallbackCandidates.push(r);
+                else primaryCandidates.push(r);
+            }
 
-            for (const cand of candidates.slice(0, 6)) {
+            const orderedCandidates = [...primaryCandidates, ...fallbackCandidates].slice(0, AR_MAX_CANDIDATES);
+
+            for (let i = 0; i < orderedCandidates.length; i += AR_PROBE_BATCH_SIZE) {
                 if (!isStillEligible()) return;
-                const candSlug = String(cand.username).toLowerCase();
-                if (mvState.tiles.some((t) => t.slug === candSlug) || inFlightAutoReplaceCandidates.has(candSlug)) continue;
-                inFlightAutoReplaceCandidates.add(candSlug);
+                const batch = [];
+                for (const cand of orderedCandidates.slice(i, i + AR_PROBE_BATCH_SIZE)) {
+                    const candSlug = String(cand.username).toLowerCase();
+                    if (mvState.tiles.some((t) => t.slug === candSlug) || inFlightAutoReplaceCandidates.has(candSlug)) continue;
+                    inFlightAutoReplaceCandidates.add(candSlug);
+                    batch.push({ cand, candSlug });
+                }
+                if (batch.length === 0) continue;
                 try {
-                    const info = await fetchRoomStreamInfo(candSlug, arSignal);
+                    const results = await Promise.all(batch.map(async ({ cand, candSlug }) => {
+                        try {
+                            const info = await fetchRoomStreamInfo(candSlug, arSignal, FETCH_TIMEOUT_MS, { notifyUi: false });
+                            return { cand, candSlug, info };
+                        } catch {
+                            return { cand, candSlug, info: null };
+                        }
+                    }));
                     if (!isStillEligible()) return;
-                    if (mvState.tiles.some((t) => t.slug === candSlug)) continue;
-                    if (isStreamableRoomInfo(info)) {
+                    for (const { cand, candSlug, info } of results) {
+                        if (!isStreamableRoomInfo(info)) continue;
+                        if (mvState.tiles.some((t) => t.slug === candSlug)) continue;
                         const oldLabel = tile.label;
                         recentlyReplacedOut.set(tile.slug, Date.now());
                         if (replaceMultiViewTile(tile.slug, candSlug, cand.username)) {
@@ -9481,8 +9534,10 @@
                             return;
                         }
                     }
-                } catch {} finally {
-                    inFlightAutoReplaceCandidates.delete(candSlug);
+                } finally {
+                    for (const { candSlug } of batch) {
+                        inFlightAutoReplaceCandidates.delete(candSlug);
+                    }
                 }
             }
 
@@ -9491,6 +9546,7 @@
                 const limitMs = tile.unavailableReason === 'offline'
                     ? getAutoReplaceOfflineMs()
                     : getAutoReplacePrivateMs();
+                tile.arNoCandidate = true;
                 tile.unavailableSince = performance.now() - limitMs + 20000;
             }
         } catch {} finally {
@@ -9498,6 +9554,10 @@
                 tile.autoReplaceController = null;
             }
             tile.autoReplacing = false;
+            if (liveRoomStatusVersion !== beforeStatusVer && mvState.open && mvState.drawerOpen) {
+                sortFollowedRoomsInPlace();
+                scheduleMvDrawerRender();
+            }
             if (!replaced && mvState.open && mvState.tiles.includes(tile)) {
                 refreshTileStatusDisplay(tile);
             }
@@ -10066,6 +10126,8 @@
         mvRoot.removeAttribute('data-drawer-open');
         hud.removeAttribute('data-mv-solo');
         followedFetchController?.abort();
+        followedFetchController = null;
+        followedFetchPromise = null;
         statusProbeController?.abort();
         clearHostStateIfOwned();
 
