@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.13.3
+// @version      1.14.0
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -1430,8 +1430,13 @@
         }
         #fpv-hud:hover,
         #fpv-hud[data-open],
-        #fpv-hud[data-mv-open] {
+        #fpv-hud[data-mv-open],
+        html[data-fpv-room-active] #fpv-hud {
             opacity: 1;
+        }
+        html[data-fpv-room-active][data-fpv-room-idle] #fpv-hud:not(:hover):not([data-open]),
+        html[data-fpv-room-active][data-fpv-room-idle] #fpv-room-identity:not(:hover) {
+            opacity: 0;
         }
         #fpv-hud[data-mv-open] {
             top: 4px;
@@ -1509,8 +1514,8 @@
         #fpv-hud[data-mv-open] > #full-page-video-toggle,
         #fpv-hud[data-mv-open] > #fpv-send-mv-btn,
         #fpv-hud[data-mv-open] > #fpv-open-mv-btn,
-        #fpv-hud[data-mv-open] > #fpv-room-follow-btn,
         #fpv-hud[data-mv-open] > #fpv-room-vol-wrap,
+        #fpv-room-identity[hidden],
         #fpv-room-follow-btn[hidden],
         #fpv-room-vol-wrap[hidden],
         .fpv-mv-tbtn[hidden],
@@ -1528,13 +1533,54 @@
             color: #7ad4ff;
             background: rgba(14, 45, 68, 0.88);
         }
+        #fpv-room-identity {
+            position: fixed;
+            top: 6px;
+            left: 6px;
+            z-index: 2147483646;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            height: 32px;
+            max-width: min(320px, calc(100vw - 440px));
+            padding: 0 4px 0 12px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            border-radius: 999px;
+            background: rgba(16, 20, 26, 0.92);
+            color: #f3f6fa;
+            font: 600 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: none;
+            box-sizing: border-box;
+            opacity: 1;
+            transition: opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+        }
+        #fpv-room-identity:hover {
+            opacity: 1;
+            background: rgba(24, 30, 40, 0.95);
+            border-color: rgba(255, 255, 255, 0.42);
+        }
+        #fpv-room-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
         #fpv-room-follow-btn {
-            width: 32px;
+            width: 24px;
+            min-width: 24px;
+            height: 24px;
             padding: 0;
+            border-color: transparent;
+            background: rgba(255, 255, 255, 0.08);
+            flex-shrink: 0;
+        }
+        #fpv-room-follow-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.4);
         }
         #fpv-room-follow-btn svg {
-            width: 15px;
-            height: 15px;
+            width: 14px;
+            height: 14px;
             fill: none;
             stroke: currentColor;
             stroke-width: 1.9;
@@ -1546,6 +1592,10 @@
             border-color: rgba(244, 63, 94, 0.72);
             background: rgba(190, 24, 68, 0.88);
             color: #fff;
+        }
+        #fpv-room-follow-btn[data-following]:hover {
+            border-color: rgba(251, 113, 133, 0.95);
+            background: rgba(225, 29, 72, 0.95);
         }
         #fpv-room-follow-btn[data-following] svg {
             fill: #ff5c7c;
@@ -2082,6 +2132,10 @@
         #fpv-stats-osd[hidden] {
             display: none !important;
         }
+        html[data-fpv-room-active] #fpv-stats-osd {
+            top: 46px;
+            left: 6px;
+        }
         #fpv-card-size {
             flex: 0 0 auto;
             align-self: flex-start;
@@ -2533,6 +2587,9 @@
         #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-grip {
             display: none !important;
         }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-identity {
+            padding-left: 9px;
+        }
         #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-bar {
             top: auto;
             bottom: 0;
@@ -2691,15 +2748,33 @@
             min-width: 0;
             overflow: hidden;
         }
+        .fpv-mv-identity {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            min-width: 0;
+            max-width: 100%;
+            height: 26px;
+            padding: 0 3px 0 7px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(14, 18, 24, 0.82);
+            box-sizing: border-box;
+        }
+        .fpv-mv-identity .fpv-mv-grip {
+            padding: 0 1px 0 0;
+            flex-shrink: 0;
+        }
         .fpv-mv-room-link {
             color: #f3f7fb;
             font-weight: 600;
             font-size: 12px;
+            line-height: 1.2;
             text-decoration: none;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+            min-width: 0;
         }
         .fpv-mv-room-link:hover {
             color: #7ad4ff;
@@ -2751,9 +2826,21 @@
             background: rgba(164, 110, 18, 0.88);
             color: #fff;
         }
+        .fpv-mv-identity .fpv-mv-follow-btn {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            border-color: transparent;
+            background: rgba(255, 255, 255, 0.06);
+            flex-shrink: 0;
+        }
+        .fpv-mv-identity .fpv-mv-follow-btn:hover {
+            background: rgba(255, 255, 255, 0.18);
+            border-color: rgba(255, 255, 255, 0.35);
+        }
         .fpv-mv-tbtn.fpv-mv-follow-btn svg {
-            width: 14px;
-            height: 14px;
+            width: 13px;
+            height: 13px;
             fill: none;
             stroke: currentColor;
             stroke-width: 1.9;
@@ -2763,8 +2850,12 @@
         }
         .fpv-mv-tbtn.fpv-mv-follow-btn[data-following] {
             border-color: rgba(244, 63, 94, 0.72);
-            background: rgba(190, 24, 68, 0.84);
+            background: rgba(190, 24, 68, 0.88);
             color: #fff;
+        }
+        .fpv-mv-tbtn.fpv-mv-follow-btn[data-following]:hover {
+            border-color: rgba(251, 113, 133, 0.95);
+            background: rgba(225, 29, 72, 0.95);
         }
         .fpv-mv-tbtn.fpv-mv-follow-btn[data-following] svg {
             fill: #ff5c7c;
@@ -2793,6 +2884,20 @@
                 padding: 5px 6px;
                 gap: 5px;
             }
+            .fpv-mv-identity {
+                height: 22px;
+                gap: 4px;
+                padding: 0 2px 0 5px;
+                border-radius: 5px;
+            }
+            .fpv-mv-room-link {
+                font-size: 11px;
+            }
+            .fpv-mv-identity .fpv-mv-follow-btn {
+                width: 18px;
+                height: 18px;
+                border-radius: 4px;
+            }
             .fpv-mv-actions {
                 gap: 2px;
             }
@@ -2803,8 +2908,8 @@
                 border-radius: 5px;
             }
             .fpv-mv-tbtn.fpv-mv-follow-btn svg {
-                width: 12px;
-                height: 12px;
+                width: 11px;
+                height: 11px;
             }
             .fpv-mv-vol-slider {
                 width: 42px;
@@ -6286,6 +6391,13 @@
     }
     roomFollowBtn.hidden = true;
 
+    const roomIdentityEl = document.createElement('div');
+    roomIdentityEl.id = 'fpv-room-identity';
+    roomIdentityEl.hidden = true;
+    const roomNameEl = document.createElement('span');
+    roomNameEl.id = 'fpv-room-name';
+    roomIdentityEl.append(roomNameEl, roomFollowBtn);
+
     const roomVolWrap = document.createElement('div');
     roomVolWrap.id = 'fpv-room-vol-wrap';
     roomVolWrap.hidden = true;
@@ -6386,7 +6498,7 @@
         update();
     });
 
-    hud.append(roomFollowBtn, roomVolWrap, sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
+    hud.append(roomVolWrap, sendMvBtn, openMvBtn, mvHudHideBtn, mvLayoutBtn, mvDrawerBtn, filterBtn, settingsBtn, mvCloseBtn, toggle);
 
     // =========================================================================
     // Multi-View (up to 10 cams: 3+4+3 / 1+9 / Solo) & Cross-Tab Room Sending
@@ -8247,7 +8359,6 @@
         const volPill = document.createElement('span');
         volPill.className = 'fpv-mv-vol-pill';
         volPill.hidden = true;
-        titleWrap.append(gripEl, soloNav, linkEl, volPill);
 
         const actions = document.createElement('div');
         actions.className = 'fpv-mv-actions';
@@ -8261,6 +8372,7 @@
         followBtn.type = 'button';
         followBtn.draggable = false;
         followBtn.title = t('tile.followLoadingTitle');
+        followBtn.addEventListener('mousedown', (event) => event.preventDefault());
         const followSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         followSvg.setAttribute('viewBox', '0 0 24 24');
         followSvg.setAttribute('aria-hidden', 'true');
@@ -8268,6 +8380,11 @@
         followPath.setAttribute('d', 'M12 20.4l-1.35-1.23C5.6 14.6 2.5 11.78 2.5 8.35 2.5 5.56 4.7 3.5 7.45 3.5c1.62 0 3.18.76 4.2 1.96l.35.42.35-.42C13.37 4.26 14.93 3.5 16.55 3.5 19.3 3.5 21.5 5.56 21.5 8.35c0 3.43-3.1 6.25-8.15 10.82L12 20.4z');
         followSvg.append(followPath);
         followBtn.append(followSvg);
+
+        const identityEl = document.createElement('div');
+        identityEl.className = 'fpv-mv-identity';
+        identityEl.append(gripEl, linkEl, followBtn);
+        titleWrap.append(soloNav, identityEl, volPill);
 
         const muteBtn = document.createElement('button');
         muteBtn.className = 'fpv-mv-tbtn';
@@ -8315,7 +8432,7 @@
         closeBtn.textContent = '✕';
         closeBtn.title = t('tile.closeTitle');
 
-        actions.append(followBtn, muteBtn, volSlider, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
+        actions.append(muteBtn, volSlider, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
         el.append(video, statusEl, bar, statsPill);
 
@@ -8463,7 +8580,7 @@
         linkEl.addEventListener('click', (event) => event.stopPropagation());
 
         titleWrap.addEventListener('dragstart', (event) => {
-            if (mvState.layout === 'solo') {
+            if (mvState.layout === 'solo' || event.target.closest('button')) {
                 event.preventDefault();
                 return;
             }
@@ -8491,13 +8608,13 @@
             if (hoveredMvTile === tile) hoveredMvTile = null;
         });
         el.addEventListener('click', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
             mvState.activeSlug = tile.slug;
             syncMultiViewTilesUi();
             syncFilterUi();
         });
         el.addEventListener('dblclick', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
             if (mvState.layout === 'solo') {
                 exitMultiViewSolo('grid');
             } else {
@@ -10212,6 +10329,94 @@
         syncHudPlacement();
     }
 
+    const ROOM_UI_IDLE_MS = 2200;
+    let roomIdleTimer = null;
+    let roomIdleActive = false;
+    let roomMouseListenerAttached = false;
+    let lastRoomMouseBumpAt = 0;
+
+    function clearRoomUiIdle() {
+        if (roomIdleTimer !== null) {
+            clearTimeout(roomIdleTimer);
+            roomIdleTimer = null;
+        }
+        if (roomIdleActive) {
+            roomIdleActive = false;
+            document.documentElement?.removeAttribute('data-fpv-room-idle');
+        }
+    }
+
+    function setRoomUiIdleNow() {
+        if (roomIdleTimer !== null) {
+            clearTimeout(roomIdleTimer);
+            roomIdleTimer = null;
+        }
+        if (!shown || mvState.open) return;
+        if (!filterPanel.hidden || !settingsBackdrop.hidden) return;
+        if (hud.matches(':hover') || roomIdentityEl.matches(':hover')) return;
+        if (!roomIdleActive) {
+            roomIdleActive = true;
+            document.documentElement?.setAttribute('data-fpv-room-idle', '');
+        }
+    }
+
+    function bumpRoomUiActivity(fromMouseMove = false, delayMs = ROOM_UI_IDLE_MS) {
+        if (!shown || mvState.open) {
+            clearRoomUiIdle();
+            return;
+        }
+        const now = performance.now();
+        if (fromMouseMove && !roomIdleActive && roomIdleTimer !== null && now - lastRoomMouseBumpAt < 250) {
+            return;
+        }
+        lastRoomMouseBumpAt = now;
+        if (roomIdleTimer !== null) {
+            clearTimeout(roomIdleTimer);
+            roomIdleTimer = null;
+        }
+        if (roomIdleActive) {
+            roomIdleActive = false;
+            document.documentElement?.removeAttribute('data-fpv-room-idle');
+        }
+        if (!filterPanel.hidden || !settingsBackdrop.hidden) return;
+        roomIdleTimer = setTimeout(() => {
+            roomIdleTimer = null;
+            setRoomUiIdleNow();
+        }, delayMs);
+    }
+
+    function onRoomMouseMove() {
+        bumpRoomUiActivity(true);
+    }
+
+    function onRoomMouseLeave() {
+        if (!shown || mvState.open) return;
+        if (!filterPanel.hidden || !settingsBackdrop.hidden) return;
+        if (roomIdleTimer !== null) {
+            clearTimeout(roomIdleTimer);
+            roomIdleTimer = null;
+        }
+        roomIdleTimer = setTimeout(() => {
+            roomIdleTimer = null;
+            setRoomUiIdleNow();
+        }, 250);
+    }
+
+    function syncRoomUiMouseListener() {
+        const want = Boolean(shown && !mvState.open);
+        if (want === roomMouseListenerAttached) return;
+        roomMouseListenerAttached = want;
+        if (want) {
+            document.addEventListener('mousemove', onRoomMouseMove, { passive: true });
+            document.documentElement?.addEventListener('mouseleave', onRoomMouseLeave, { passive: true });
+            bumpRoomUiActivity(false);
+        } else {
+            document.removeEventListener('mousemove', onRoomMouseMove);
+            document.documentElement?.removeEventListener('mouseleave', onRoomMouseLeave);
+            clearRoomUiIdle();
+        }
+    }
+
     function syncHudAutoHideState() {
         const effectiveHidden = Boolean(
             mvState.open
@@ -10236,6 +10441,10 @@
             document.body.append(hudRevealEl);
         } else if (!effectiveHidden && hudRevealEl.isConnected) {
             hudRevealEl.remove();
+        }
+        if (shown && !mvState.open) {
+            if (panelOpen) clearRoomUiIdle();
+            else if (!roomIdleActive && roomIdleTimer === null) bumpRoomUiActivity(false);
         }
     }
 
@@ -10275,8 +10484,18 @@
     hudRevealEl.addEventListener('mouseenter', openHudPeek);
     hudRevealEl.addEventListener('click', openHudPeek);
     hudRevealEl.addEventListener('mouseleave', scheduleHudPeekClose);
-    hud.addEventListener('mouseenter', openHudPeek);
-    hud.addEventListener('mouseleave', scheduleHudPeekClose);
+    hud.addEventListener('mouseenter', () => {
+        openHudPeek();
+        bumpRoomUiActivity(false);
+    });
+    hud.addEventListener('mouseleave', () => {
+        scheduleHudPeekClose();
+        if (shown && !mvState.open) bumpRoomUiActivity(false, 1200);
+    });
+    roomIdentityEl.addEventListener('mouseenter', () => bumpRoomUiActivity(false));
+    roomIdentityEl.addEventListener('mouseleave', () => {
+        if (shown && !mvState.open) bumpRoomUiActivity(false, 1200);
+    });
 
     function syncRoomVolumeUi() {
         const showRoomControls = Boolean(shown && live?.video && room && !mvState.open);
@@ -10304,6 +10523,7 @@
 
         // Single-room fullscreen Follow & Volume controls
         const showSingleFull = Boolean(!mvOpen && room && shown);
+        if (roomIdentityEl.hidden !== !showSingleFull) roomIdentityEl.hidden = !showSingleFull;
         if (roomFollowBtn.hidden !== !showSingleFull) roomFollowBtn.hidden = !showSingleFull;
         if (showSingleFull) {
             if (!knownFollowStates.has(room)) scheduleFollowStateCheck([room]);
@@ -10311,6 +10531,7 @@
             const isFollowing = followState === true;
             const isBusy = followBusySlugs.has(room);
             const label = roomDisplayName || room;
+            setText(roomNameEl, label);
             setAttr(roomFollowBtn, 'data-following', isFollowing);
             setAttr(roomFollowBtn, 'data-follow-unknown', followState === undefined);
             setAttr(roomFollowBtn, 'data-busy', isBusy);
@@ -10938,6 +11159,9 @@
             const metaTitle = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]')?.content;
             roomDisplayName = extractRoomName(metaTitle) || roomDisplayName;
         }
+        if (!roomIdentityEl.hidden && room) {
+            setText(roomNameEl, roomDisplayName || room);
+        }
     }
 
     function getTileStatusIcon(tile) {
@@ -11278,7 +11502,8 @@
 
     function onSingleRoomWheel(event) {
         if (!shown || !live?.video || !room || mvState.open) return;
-        if (hud.contains(event.target) || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
+        if (hud.contains(event.target) || roomIdentityEl.contains(event.target)
+            || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
         if (!isOnVideo(event, live.video)) return;
         event.preventDefault();
         const delta = event.deltaY < 0 ? 5 : -5;
@@ -11286,6 +11511,7 @@
         if (nextVol > 100) ensureAudioContext();
         if (nextVol > 0 && live.video.muted) live.video.muted = false;
         setRoomVolumeByWheel(room, nextVol);
+        bumpRoomUiActivity(false);
     }
 
     function render() {
@@ -11333,22 +11559,26 @@
         }
         if (shown) enforceLayout();
         setAttr(document.documentElement, 'data-fpv-room-active', Boolean(shown));
+        syncRoomUiMouseListener();
         syncHudPlacement();
     }
 
     function syncHudPlacement() {
         syncHudButtons();
+        syncRoomUiMouseListener();
         const showHud = Boolean(live || isMultiViewOpen() || room);
         toggle.hidden = !live || isMultiViewOpen();
             if (!showHud || !document.body) {
             filterPanel.hidden = true;
             hud.remove();
+            roomIdentityEl.remove();
             hudRevealEl.remove();
             filterPanel.remove();
             return;
         }
         if (!style?.isConnected) style = GM_addStyle(CSS);
         if (!hud.isConnected) document.body.append(hud);
+        if (!roomIdentityEl.isConnected) document.body.append(roomIdentityEl);
         if (!filterPanel.isConnected) document.body.append(filterPanel);
         syncFilterUi();
     }
@@ -11450,8 +11680,8 @@
     for (const type of ['pointerdown', 'pointerup', 'keydown', 'keyup']) {
         document.addEventListener(type, (event) => {
             if (type === 'pointerup' || type === 'keyup') {
-                if (!live || mvState.open || hud.contains(event.target) || filterPanel.contains(event.target)
-                    || settingsBackdrop.contains(event.target)) return;
+                if (!live || mvState.open || hud.contains(event.target) || roomIdentityEl.contains(event.target)
+                    || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
                 if (type === 'keyup') {
                     const el = event.target instanceof Element ? event.target : null;
                     if (el && (el.isContentEditable || el.closest('input, textarea, select'))) return;
@@ -11459,6 +11689,9 @@
                 } else if (!isOnVideo(event, live.video)) return;
                 lastInput = performance.now();
                 return;
+            }
+            if (type === 'pointerdown' && shown && !mvState.open) {
+                bumpRoomUiActivity(false);
             }
             if ((sharedAudioCtx?.state === 'suspended' && hasActiveWebAudioVideo()) || pendingAudioVideos.size > 0) {
                 ensureAudioContext();
@@ -11526,8 +11759,8 @@
                 updateSingleRoomStatsOsd();
                 return;
             }
-            if (!live || mvState.open || hud.contains(event.target) || filterPanel.contains(event.target)
-                || settingsBackdrop.contains(event.target)) return;
+            if (!live || mvState.open || hud.contains(event.target) || roomIdentityEl.contains(event.target)
+                || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
             if (type === 'keydown') {
                 if (isEditableTarget) return;
                 if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
