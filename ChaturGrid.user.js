@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.14.0
+// @version      1.14.1
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -226,6 +226,7 @@
 
             // Cross-Tab & Queue Toasts
             'toast.sentToMv': '✓ {label} sent to Multi-View ({count}/{max})',
+            'toast.sentReplacedInMv': '✓ {next} sent to Multi-View (replaced {old})',
             'toast.removedFromMv': 'Removed from Multi-View ({count}/{max})',
             'toast.alreadyInMv': '{label} is already in Multi-View',
             'toast.mvFull': 'Multi-View is full ({max}/{max})',
@@ -534,6 +535,7 @@
 
             // Cross-Tab & Queue Toasts
             'toast.sentToMv': '✓ {label} an Multi-View gesendet ({count}/{max})',
+            'toast.sentReplacedInMv': '✓ {next} an Multi-View gesendet ({old} ersetzt)',
             'toast.removedFromMv': 'Aus Multi-View entfernt ({count}/{max})',
             'toast.alreadyInMv': '{label} ist bereits in Multi-View',
             'toast.mvFull': 'Multi-View ist voll ({max}/{max})',
@@ -6989,7 +6991,25 @@
                 return;
             }
             if (mvState.tiles.length >= MAX_MV_TILES) {
-                emitBus('add-ack', { toTabId: msg.sender, status: 'full', label: parsed.label, count: mvState.tiles.length });
+                const victim = findReplaceableUnavailableTile();
+                if (!victim) {
+                    emitBus('add-ack', { toTabId: msg.sender, status: 'full', label: parsed.label, count: mvState.tiles.length });
+                    return;
+                }
+                const oldLabel = victim.label;
+                recentlyReplacedOut.set(victim.slug, Date.now());
+                if (replaceMultiViewTile(victim.slug, parsed.slug, parsed.label)) {
+                    showToast(t('toast.replaced', { old: oldLabel, next: parsed.label }));
+                    emitBus('add-ack', {
+                        toTabId: msg.sender,
+                        status: 'replaced',
+                        label: parsed.label,
+                        oldLabel,
+                        count: mvState.tiles.length,
+                    });
+                } else {
+                    emitBus('add-ack', { toTabId: msg.sender, status: 'full', label: parsed.label, count: mvState.tiles.length });
+                }
                 return;
             }
             addMultiViewTile(parsed.slug, parsed.label);
@@ -7006,6 +7026,7 @@
         }
         if (msg.type === 'add-ack' && msg.toTabId === TAB_ID) {
             if (msg.status === 'added') showToast(t('toast.sentToMv', { label: msg.label, count: msg.count, max: MAX_MV_TILES }));
+            else if (msg.status === 'replaced') showToast(t('toast.sentReplacedInMv', { old: msg.oldLabel, next: msg.label }));
             else if (msg.status === 'removed') showToast(t('toast.removedFromMv', { count: msg.count, max: MAX_MV_TILES }));
             else if (msg.status === 'exists') showToast(t('toast.alreadyInMv', { label: msg.label }));
             else if (msg.status === 'full') showToast(t('toast.mvFull', { max: MAX_MV_TILES }));
@@ -9123,6 +9144,35 @@
         updateTitle();
     }
 
+    function findReplaceableUnavailableTile() {
+        const now = performance.now();
+        let best = null;
+        let bestTier = Infinity;
+        let bestRemaining = Infinity;
+        for (const tile of mvState.tiles) {
+            if (tile.pinned || tile.state === 'live' || tile.state === 'connecting' || tile.streamPrepared) continue;
+            if (tile.state !== 'offline' && tile.state !== 'private' && tile.state !== 'locked' && tile.state !== 'error') {
+                continue;
+            }
+            const limitMs = tile.unavailableReason === 'offline'
+                ? getAutoReplaceOfflineMs()
+                : getAutoReplacePrivateMs();
+            const elapsed = tile.unavailableSince !== null ? (now - tile.unavailableSince) : 0;
+            const remaining = limitMs - elapsed;
+            const isPastCountdown = Boolean(tile.arNoCandidate || (mvState.autoReplace && tile.unavailableSince !== null && remaining <= 0));
+            const isOfflineLike = tile.state === 'offline' || tile.state === 'error';
+            const tier = isPastCountdown
+                ? (isOfflineLike ? 0 : 1)
+                : (isOfflineLike ? 2 : 3);
+            if (tier < bestTier || (tier === bestTier && remaining < bestRemaining)) {
+                best = tile;
+                bestTier = tier;
+                bestRemaining = remaining;
+            }
+        }
+        return best;
+    }
+
     function addMultiViewTile(slug, label, { deferSync = false } = {}) {
         const cleanSlug = String(slug || '').trim().toLowerCase();
         if (!isValidRoomSlug(cleanSlug)) return false;
@@ -9137,7 +9187,18 @@
             return false;
         }
         if (mvState.tiles.length >= MAX_MV_TILES) {
-            if (!deferSync) showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
+            if (!deferSync) {
+                const victim = findReplaceableUnavailableTile();
+                if (victim) {
+                    const oldLabel = victim.label;
+                    recentlyReplacedOut.set(victim.slug, Date.now());
+                    if (replaceMultiViewTile(victim.slug, cleanSlug, safeLabel)) {
+                        showToast(t('toast.replaced', { old: oldLabel, next: safeLabel }));
+                        return true;
+                    }
+                }
+                showToast(t('toast.maxStreams', { max: MAX_MV_TILES }));
+            }
             return false;
         }
         const tile = buildTileElement(cleanSlug, safeLabel);
