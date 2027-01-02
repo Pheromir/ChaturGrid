@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.14.1
+// @version      1.15.0
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -1437,7 +1437,8 @@
             opacity: 1;
         }
         html[data-fpv-room-active][data-fpv-room-idle] #fpv-hud:not(:hover):not([data-open]),
-        html[data-fpv-room-active][data-fpv-room-idle] #fpv-room-identity:not(:hover) {
+        html[data-fpv-room-active][data-fpv-room-idle] #fpv-room-identity:not(:hover),
+        html[data-fpv-room-active][data-fpv-room-idle] #fpv-room-subject:not(:hover) {
             opacity: 0;
         }
         #fpv-hud[data-mv-open] {
@@ -1518,6 +1519,7 @@
         #fpv-hud[data-mv-open] > #fpv-open-mv-btn,
         #fpv-hud[data-mv-open] > #fpv-room-vol-wrap,
         #fpv-room-identity[hidden],
+        #fpv-room-subject[hidden],
         #fpv-room-follow-btn[hidden],
         #fpv-room-vol-wrap[hidden],
         .fpv-mv-tbtn[hidden],
@@ -1566,6 +1568,60 @@
             text-overflow: ellipsis;
             white-space: nowrap;
             min-width: 0;
+        }
+        #fpv-room-subject {
+            position: fixed;
+            right: 10px;
+            bottom: 10px;
+            z-index: 2147483646;
+            max-width: min(68vw, 760px);
+            padding: 5px 11px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            background: rgba(16, 20, 26, 0.92);
+            color: #eef4fb;
+            font: 500 12px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            user-select: text;
+            box-sizing: border-box;
+            opacity: 1;
+            transition: opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+        }
+        #fpv-room-subject:hover {
+            opacity: 1;
+            background: rgba(24, 30, 40, 0.95);
+            border-color: rgba(255, 255, 255, 0.42);
+        }
+        #fpv-room-subject-text {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #fpv-room-subject-tip {
+            position: absolute;
+            bottom: calc(100% + 6px);
+            right: 0;
+            width: max-content;
+            max-width: min(640px, calc(100vw - 24px));
+            box-sizing: border-box;
+            z-index: 12;
+            padding: 7px 11px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(10, 14, 20, 0.96);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+            color: #eef4fb;
+            font: 500 12px/1.45 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            pointer-events: none;
+            display: none;
+        }
+        #fpv-room-subject:hover #fpv-room-subject-tip {
+            display: block;
+        }
+        #fpv-room-subject[data-full] #fpv-room-subject-tip {
+            display: none !important;
         }
         #fpv-room-follow-btn {
             width: 24px;
@@ -2114,6 +2170,63 @@
         .fpv-mv-stats:hover .fpv-mv-stats-tip {
             display: block;
         }
+        .fpv-mv-subject {
+            position: absolute;
+            right: 8px;
+            bottom: 8px;
+            z-index: 4;
+            max-width: min(62%, calc(100cqw - 150px));
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: rgba(12, 16, 22, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #e6eef7;
+            font: 500 11px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            cursor: default;
+            user-select: text;
+            opacity: 0;
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+        .fpv-mv-subject-text {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .fpv-mv-tile:hover .fpv-mv-subject {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .fpv-mv-subject[hidden] {
+            display: none !important;
+        }
+        .fpv-mv-subject-tip {
+            position: absolute;
+            bottom: calc(100% + 5px);
+            right: 0;
+            width: max-content;
+            max-width: min(460px, calc(100cqw - 16px));
+            box-sizing: border-box;
+            z-index: 12;
+            padding: 7px 10px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(10, 14, 20, 0.96);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+            color: #eef4fb;
+            font: 500 11.5px/1.45 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            pointer-events: none;
+            display: none;
+        }
+        .fpv-mv-subject:hover .fpv-mv-subject-tip {
+            display: block;
+        }
+        .fpv-mv-subject[data-full] .fpv-mv-subject-tip {
+            display: none !important;
+        }
         #fpv-stats-osd {
             position: fixed;
             top: 10px;
@@ -2606,8 +2719,21 @@
             opacity: 1;
             pointer-events: auto;
         }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-subject {
+            right: 14px;
+            bottom: 52px;
+            max-width: min(68%, calc(100cqw - 220px));
+            padding: 4px 10px;
+            font-size: 12px;
+            opacity: 1;
+            pointer-events: auto;
+        }
+        #fpv-mv-stage[data-layout="solo"] > .fpv-mv-tile[data-solo] .fpv-mv-subject-tip {
+            max-width: min(620px, calc(100cqw - 28px));
+        }
         #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-bar:not(:hover),
-        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-stats:not(:hover) {
+        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-stats:not(:hover),
+        #fpv-multiview[data-layout="solo"][data-solo-idle] .fpv-mv-subject:not(:hover) {
             opacity: 0 !important;
             pointer-events: none;
         }
@@ -2917,6 +3043,13 @@
                 width: 42px;
                 height: 22px;
                 margin: 0 1px;
+            }
+            .fpv-mv-subject {
+                right: 6px;
+                bottom: 6px;
+                max-width: min(58%, calc(100cqw - 120px));
+                padding: 2px 6px;
+                font-size: 10px;
             }
         }
         .fpv-mv-status {
@@ -4978,6 +5111,9 @@
                 const dossier = JSON.parse(JSON.parse(`"${raw}"`));
                 const dSlug = dossier?.broadcaster_username?.toLowerCase();
                 const dUid = String(dossier?.broadcaster_uid || dossier?.room_uid || '').trim().toUpperCase();
+                if (dSlug && typeof dossier?.room_title === 'string') {
+                    recordRoomSubject(dSlug, dossier.room_title, { notify: true });
+                }
                 if (dSlug && dUid) {
                     registerRoomUid(dSlug, dUid);
                     if (dSlug === slug) return getKnownRoomUid(slug);
@@ -5010,6 +5146,9 @@
         }, FETCH_TIMEOUT_MS)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
+                if (typeof data?.room_title === 'string') {
+                    recordRoomSubject(slug, data.room_title, { notify: true });
+                }
                 const uid = String(data?.broadcaster_uid || data?.room_uid || '').trim().toUpperCase();
                 if (!uid || !registerRoomUid(slug, uid)) {
                     const prevTries = uidLookupBackoff.get(slug)?.tries || 0;
@@ -5024,6 +5163,72 @@
             })
             .finally(() => {
                 pendingUidLookups.delete(slug);
+            });
+    }
+
+    const ROOM_SUBJECT_TTL_MS = 25000;
+    const ROOM_SUBJECT_ERROR_BACKOFF_MS = 30000;
+    const MAX_ROOM_SUBJECT_ENTRIES = 300;
+    const roomSubjectsCache = new Map(); // slug -> { text, ts }
+    const pendingSubjectFetches = new Set();
+    const subjectFetchBackoff = new Map(); // slug -> retryAfter (performance.now())
+    let onRoomSubjectUpdated = () => {};
+
+    function normalizeRoomSubject(raw) {
+        return String(raw || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function recordRoomSubject(roomName, rawSubject, { ts = Date.now(), notify = true } = {}) {
+        const slug = String(roomName || '').trim().toLowerCase();
+        if (!isValidRoomSlug(slug)) return false;
+        const text = normalizeRoomSubject(rawSubject);
+        const prev = roomSubjectsCache.get(slug);
+        roomSubjectsCache.set(slug, { text, ts });
+        if (roomSubjectsCache.size > MAX_ROOM_SUBJECT_ENTRIES) {
+            const oldestKey = roomSubjectsCache.keys().next().value;
+            if (oldestKey) roomSubjectsCache.delete(oldestKey);
+        }
+        if (notify && prev?.text !== text) {
+            onRoomSubjectUpdated(slug, text);
+        }
+        return prev?.text !== text;
+    }
+
+    function getCachedRoomSubject(roomName) {
+        const slug = String(roomName || '').trim().toLowerCase();
+        if (!slug) return '';
+        return roomSubjectsCache.get(slug)?.text || '';
+    }
+
+    function refreshRoomSubject(roomName, { force = false } = {}) {
+        const slug = String(roomName || '').trim().toLowerCase();
+        if (!isValidRoomSlug(slug) || pendingSubjectFetches.has(slug)) return;
+        const cached = roomSubjectsCache.get(slug);
+        if (!force && cached && Date.now() - cached.ts < ROOM_SUBJECT_TTL_MS) return;
+        const retryAfter = subjectFetchBackoff.get(slug) || 0;
+        if (!force && performance.now() < retryAfter) return;
+        pendingSubjectFetches.add(slug);
+        fetchWithTimeout(`/api/chatvideocontext/${encodeURIComponent(slug)}/`, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }, FETCH_TIMEOUT_MS)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!data || typeof data !== 'object') {
+                    subjectFetchBackoff.set(slug, performance.now() + ROOM_SUBJECT_ERROR_BACKOFF_MS);
+                    return;
+                }
+                subjectFetchBackoff.delete(slug);
+                const uid = String(data.broadcaster_uid || data.room_uid || '').trim().toUpperCase();
+                if (uid && !getKnownRoomUid(slug)) registerRoomUid(slug, uid);
+                if (typeof data.room_title === 'string') {
+                    recordRoomSubject(slug, data.room_title, { notify: true });
+                }
+            })
+            .catch(() => {
+                subjectFetchBackoff.set(slug, performance.now() + ROOM_SUBJECT_ERROR_BACKOFF_MS);
+            })
+            .finally(() => {
+                pendingSubjectFetches.delete(slug);
             });
     }
 
@@ -6399,6 +6604,15 @@
     const roomNameEl = document.createElement('span');
     roomNameEl.id = 'fpv-room-name';
     roomIdentityEl.append(roomNameEl, roomFollowBtn);
+
+    const roomSubjectEl = document.createElement('div');
+    roomSubjectEl.id = 'fpv-room-subject';
+    roomSubjectEl.hidden = true;
+    const roomSubjectTextEl = document.createElement('span');
+    roomSubjectTextEl.id = 'fpv-room-subject-text';
+    const roomSubjectTipEl = document.createElement('span');
+    roomSubjectTipEl.id = 'fpv-room-subject-tip';
+    roomSubjectEl.append(roomSubjectTextEl, roomSubjectTipEl);
 
     const roomVolWrap = document.createElement('div');
     roomVolWrap.id = 'fpv-room-vol-wrap';
@@ -8204,10 +8418,18 @@
             clearTimeout(soloIdleTimer);
             soloIdleTimer = null;
         }
+        const wasIdle = soloIdleActive;
         if (soloIdleActive) {
             soloIdleActive = false;
             mvRoot.removeAttribute('data-solo-idle');
             hud.removeAttribute('data-solo-idle');
+        }
+        if (wasIdle || !fromMouseMove) {
+            const soloTile = mvState.tiles.find((t) => t.slug === mvState.focusedSlug);
+            if (soloTile) {
+                updateTileSubjectUi(soloTile);
+                refreshRoomSubject(soloTile.slug);
+            }
         }
         soloIdleTimer = setTimeout(() => {
             soloIdleTimer = null;
@@ -8377,6 +8599,14 @@
         const statsTip = document.createElement('span');
         statsTip.className = 'fpv-mv-stats-tip';
         statsPill.append(statsLabel, statsTip);
+        const subjectPill = document.createElement('div');
+        subjectPill.className = 'fpv-mv-subject';
+        subjectPill.hidden = true;
+        const subjectText = document.createElement('span');
+        subjectText.className = 'fpv-mv-subject-text';
+        const subjectTip = document.createElement('span');
+        subjectTip.className = 'fpv-mv-subject-tip';
+        subjectPill.append(subjectText, subjectTip);
         const volPill = document.createElement('span');
         volPill.className = 'fpv-mv-vol-pill';
         volPill.hidden = true;
@@ -8455,7 +8685,7 @@
 
         actions.append(muteBtn, volSlider, pinBtn, focusBtn, soloBtn, reloadBtn, closeBtn);
         bar.append(titleWrap, actions);
-        el.append(video, statusEl, bar, statsPill);
+        el.append(video, statusEl, bar, statsPill, subjectPill);
 
         const tile = {
             slug: cleanSlug,
@@ -8482,6 +8712,9 @@
             statsPill,
             statsLabel,
             statsTip,
+            subjectPill,
+            subjectText,
+            subjectTip,
             volPill,
             volTimer: null,
             hls: null,
@@ -8621,21 +8854,26 @@
             }
         });
 
+        subjectPill.addEventListener('mouseenter', () => {
+            setAttr(subjectPill, 'data-full', subjectText.scrollWidth <= subjectText.clientWidth + 1);
+        });
         el.addEventListener('pointerenter', () => {
             hoveredMvTile = tile;
             updateTileStatsUi(tile);
+            updateTileSubjectUi(tile);
+            refreshRoomSubject(tile.slug);
         });
         el.addEventListener('pointerleave', () => {
             if (hoveredMvTile === tile) hoveredMvTile = null;
         });
         el.addEventListener('click', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats, .fpv-mv-subject')) return;
             mvState.activeSlug = tile.slug;
             syncMultiViewTilesUi();
             syncFilterUi();
         });
         el.addEventListener('dblclick', (event) => {
-            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats')) return;
+            if (event.target.closest('.fpv-mv-actions, .fpv-mv-follow-btn, .fpv-mv-room-link, .fpv-mv-solo-nav, .fpv-mv-stats, .fpv-mv-subject')) return;
             if (mvState.layout === 'solo') {
                 exitMultiViewSolo('grid');
             } else {
@@ -8653,6 +8891,7 @@
             flashTileVolume(tile, nextVol);
         }, { passive: false });
 
+        updateTileSubjectUi(tile);
         return tile;
     }
 
@@ -9622,9 +9861,17 @@
                 if (controller.signal.aborted || !Array.isArray(data?.rooms)) return false;
                 lastFollowedFetchAt = performance.now();
                 followedRoomsCache = data.rooms.map((r, idx) => ({ ...r, _origIdx: idx }));
+                const fetchedTs = Date.now();
+                let anySubjectChanged = false;
                 for (const r of followedRoomsCache) {
-                    if (r?.username) setKnownFollowState(r.username, true, { broadcast: false });
+                    if (r?.username) {
+                        setKnownFollowState(r.username, true, { broadcast: false });
+                        if (typeof r.room_subject === 'string' && recordRoomSubject(r.username, r.room_subject, { ts: fetchedTs, notify: false })) {
+                            anySubjectChanged = true;
+                        }
+                    }
                 }
+                if (anySubjectChanged) syncAllVisibleSubjects();
                 sortFollowedRoomsInPlace();
                 if (mvState.open && mvState.drawerOpen) {
                     scheduleMvDrawerRender();
@@ -10414,7 +10661,7 @@
         }
         if (!shown || mvState.open) return;
         if (!filterPanel.hidden || !settingsBackdrop.hidden) return;
-        if (hud.matches(':hover') || roomIdentityEl.matches(':hover')) return;
+        if (hud.matches(':hover') || roomIdentityEl.matches(':hover') || roomSubjectEl.matches(':hover')) return;
         if (!roomIdleActive) {
             roomIdleActive = true;
             document.documentElement?.setAttribute('data-fpv-room-idle', '');
@@ -10435,9 +10682,13 @@
             clearTimeout(roomIdleTimer);
             roomIdleTimer = null;
         }
+        const wasIdle = roomIdleActive;
         if (roomIdleActive) {
             roomIdleActive = false;
             document.documentElement?.removeAttribute('data-fpv-room-idle');
+        }
+        if (room && (wasIdle || !fromMouseMove)) {
+            refreshRoomSubject(room);
         }
         if (!filterPanel.hidden || !settingsBackdrop.hidden) return;
         roomIdleTimer = setTimeout(() => {
@@ -10557,6 +10808,61 @@
     roomIdentityEl.addEventListener('mouseleave', () => {
         if (shown && !mvState.open) bumpRoomUiActivity(false, 1200);
     });
+    roomSubjectEl.addEventListener('mouseenter', () => {
+        setAttr(roomSubjectEl, 'data-full', roomSubjectTextEl.scrollWidth <= roomSubjectTextEl.clientWidth + 1);
+        bumpRoomUiActivity(false);
+        if (room) refreshRoomSubject(room);
+    });
+    roomSubjectEl.addEventListener('mouseleave', () => {
+        if (shown && !mvState.open) bumpRoomUiActivity(false, 1200);
+    });
+
+    function updateTileSubjectUi(tile) {
+        if (!tile) return;
+        const text = getCachedRoomSubject(tile.slug);
+        if (!text) {
+            if (!tile.subjectPill.hidden) tile.subjectPill.hidden = true;
+            return;
+        }
+        setText(tile.subjectText, text);
+        setText(tile.subjectTip, text);
+        if (tile.subjectPill.hidden) tile.subjectPill.hidden = false;
+    }
+
+    function syncRoomSubjectUi() {
+        const showSingleFull = Boolean(!mvState.open && room && shown);
+        if (!showSingleFull) {
+            if (!roomSubjectEl.hidden) roomSubjectEl.hidden = true;
+            return;
+        }
+        const text = getCachedRoomSubject(room);
+        if (!text) {
+            if (!roomSubjectEl.hidden) roomSubjectEl.hidden = true;
+            refreshRoomSubject(room);
+            return;
+        }
+        setText(roomSubjectTextEl, text);
+        setText(roomSubjectTipEl, text);
+        if (roomSubjectEl.hidden) roomSubjectEl.hidden = false;
+    }
+
+    function syncAllVisibleSubjects() {
+        if (mvState.open) {
+            for (const tile of mvState.tiles) updateTileSubjectUi(tile);
+        } else {
+            syncRoomSubjectUi();
+        }
+    }
+
+    onRoomSubjectUpdated = (slug) => {
+        if (mvState.open) {
+            for (const tile of mvState.tiles) {
+                if (tile.slug === slug) updateTileSubjectUi(tile);
+            }
+        } else if (room === slug) {
+            syncRoomSubjectUi();
+        }
+    };
 
     function syncRoomVolumeUi() {
         const showRoomControls = Boolean(shown && live?.video && room && !mvState.open);
@@ -10604,6 +10910,7 @@
                     : t('tile.followTitle', { label })));
         }
         syncRoomVolumeUi();
+        syncRoomSubjectUi();
 
         // Single-room buttons (visible in a room when Multi-View is NOT open here)
         const hideSingleBtns = mvOpen || !room;
@@ -10790,6 +11097,10 @@
                         setTileStatus(tile, 'live');
                     }
                 }
+            }
+            if (!document.hidden && !hiddenBySolo
+                && (hoveredMvTile === tile || (soloVisible && tile.slug === mvState.focusedSlug))) {
+                refreshRoomSubject(tile.slug);
             }
             if (tile.state === 'live') {
                 if (!document.hidden && !hiddenBySolo) {
@@ -11563,7 +11874,7 @@
 
     function onSingleRoomWheel(event) {
         if (!shown || !live?.video || !room || mvState.open) return;
-        if (hud.contains(event.target) || roomIdentityEl.contains(event.target)
+        if (hud.contains(event.target) || roomIdentityEl.contains(event.target) || roomSubjectEl.contains(event.target)
             || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
         if (!isOnVideo(event, live.video)) return;
         event.preventDefault();
@@ -11633,6 +11944,7 @@
             filterPanel.hidden = true;
             hud.remove();
             roomIdentityEl.remove();
+            roomSubjectEl.remove();
             hudRevealEl.remove();
             filterPanel.remove();
             return;
@@ -11640,6 +11952,7 @@
         if (!style?.isConnected) style = GM_addStyle(CSS);
         if (!hud.isConnected) document.body.append(hud);
         if (!roomIdentityEl.isConnected) document.body.append(roomIdentityEl);
+        if (!roomSubjectEl.isConnected) document.body.append(roomSubjectEl);
         if (!filterPanel.isConnected) document.body.append(filterPanel);
         syncFilterUi();
     }
@@ -11742,7 +12055,8 @@
         document.addEventListener(type, (event) => {
             if (type === 'pointerup' || type === 'keyup') {
                 if (!live || mvState.open || hud.contains(event.target) || roomIdentityEl.contains(event.target)
-                    || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
+                    || roomSubjectEl.contains(event.target) || filterPanel.contains(event.target)
+                    || settingsBackdrop.contains(event.target)) return;
                 if (type === 'keyup') {
                     const el = event.target instanceof Element ? event.target : null;
                     if (el && (el.isContentEditable || el.closest('input, textarea, select'))) return;
@@ -11821,7 +12135,8 @@
                 return;
             }
             if (!live || mvState.open || hud.contains(event.target) || roomIdentityEl.contains(event.target)
-                || filterPanel.contains(event.target) || settingsBackdrop.contains(event.target)) return;
+                || roomSubjectEl.contains(event.target) || filterPanel.contains(event.target)
+                || settingsBackdrop.contains(event.target)) return;
             if (type === 'keydown') {
                 if (isEditableTarget) return;
                 if (!['Space', 'KeyK', 'MediaPlayPause', 'Enter'].includes(event.code)) return;
