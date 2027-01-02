@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChaturGrid
 // @namespace    https://github.com/Pheromir/ChaturGrid
-// @version      1.15.0
+// @version      1.15.1
 // @description  Full-page video and URL-persistent Multi-View (up to 10 streams, 3+4+3 grid & adaptive low-letterbox L-layout 1+9 Focus mode) for Chaturbate with Solo view, auto-hide top bar, tile pinning, Follow/Unfollow & per-room volume sliders in Multi-View and single-room fullscreen, drag-to-swap/replace, quick-filter, configurable auto-replace, live stream stats, account-ID video/transform/audio presets, status-badge, gender, sort & extra room-list filters, passive live-status card badges, right-click tag blacklist menu, settings modal, and EN/DE i18n.
 // @author       Pheromir
 // @license      MIT
@@ -1577,7 +1577,7 @@
             max-width: min(68vw, 760px);
             padding: 5px 11px;
             border: 1px solid rgba(255, 255, 255, 0.22);
-            border-radius: 999px;
+            border-radius: 12px;
             background: rgba(16, 20, 26, 0.92);
             color: #eef4fb;
             font: 500 12px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -1592,10 +1592,12 @@
             border-color: rgba(255, 255, 255, 0.42);
         }
         #fpv-room-subject-text {
-            display: block;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
             overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            overflow-wrap: anywhere;
         }
         #fpv-room-subject-tip {
             position: absolute;
@@ -2189,10 +2191,12 @@
             box-sizing: border-box;
         }
         .fpv-mv-subject-text {
-            display: block;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
             overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            overflow-wrap: anywhere;
         }
         .fpv-mv-tile:hover .fpv-mv-subject {
             opacity: 1;
@@ -8855,7 +8859,9 @@
         });
 
         subjectPill.addEventListener('mouseenter', () => {
-            setAttr(subjectPill, 'data-full', subjectText.scrollWidth <= subjectText.clientWidth + 1);
+            const fits = subjectText.scrollHeight <= subjectText.clientHeight + 1
+                && subjectText.scrollWidth <= subjectText.clientWidth + 1;
+            setAttr(subjectPill, 'data-full', fits);
         });
         el.addEventListener('pointerenter', () => {
             hoveredMvTile = tile;
@@ -10809,7 +10815,9 @@
         if (shown && !mvState.open) bumpRoomUiActivity(false, 1200);
     });
     roomSubjectEl.addEventListener('mouseenter', () => {
-        setAttr(roomSubjectEl, 'data-full', roomSubjectTextEl.scrollWidth <= roomSubjectTextEl.clientWidth + 1);
+        const fits = roomSubjectTextEl.scrollHeight <= roomSubjectTextEl.clientHeight + 1
+            && roomSubjectTextEl.scrollWidth <= roomSubjectTextEl.clientWidth + 1;
+        setAttr(roomSubjectEl, 'data-full', fits);
         bumpRoomUiActivity(false);
         if (room) refreshRoomSubject(room);
     });
